@@ -46,7 +46,9 @@ extension LibraryStore {
             defer { st.reset() }
             st.bind(1, text: finalName)
             st.bind(2, double: Date().timeIntervalSince1970)
-            guard try st.step() else { throw LibraryError.notOpen }
+            guard try st.step() else {
+                throw LibraryError.createPlaylistReturnedNoRow(name: finalName)
+            }
             let pair = (st.int64(0), st.int(1))
             try st.run()   // drain RETURNING so the statement completes
             return pair

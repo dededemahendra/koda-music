@@ -100,7 +100,11 @@ struct PlaylistStoreTests {
         #expect(try playlistItemTrackIDs(store, playlistID: list.id).isEmpty)
     }
 
-    @Test func aPlaylistMayHoldTheSameTrackTwice() throws {
+    // Named for what it tests at the schema level (duplicate rows in playlist_items,
+    // reached through internal plumbing) rather than reusing Task 11's name for the
+    // equivalent public-API test — two @Test methods with the same name and signature
+    // in this struct would be a compile error once Task 11 appends its own.
+    @Test func duplicateTrackRowsAreAllowedInPlaylistItems() throws {
         let (store, dir) = try makeTempStore()
         defer { store.close(); try? FileManager.default.removeItem(at: dir) }
 
@@ -198,6 +202,69 @@ struct PlaylistStoreTests {
         let stored = try #require(try store.playlists().first)
         #expect(stored.trackCount == 1)
     }
+
+    // playlist_items has no UNIQUE(playlist_id, position): SQLite checks uniqueness per
+    // statement, so a bulk position shift during a reorder would transiently collide with
+    // one. The dense 0..n-1 scheme therefore has to be a guarantee upheld by whatever code
+    // mutates the table, not by the schema — this asserts it holds after an insert, a
+    // reorder and a removal that closes the gap it leaves, all in one transaction, which is
+    // cheap because playlists are small.
+    @Test func itemPositionsStayContiguousAfterInsertReorderAndRemove() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        let a = try makeTestTrack(store, title: "A", path: "/m/a.flac")
+        let b = try makeTestTrack(store, title: "B", path: "/m/b.flac")
+        let c = try makeTestTrack(store, title: "C", path: "/m/c.flac")
+        let d = try makeTestTrack(store, title: "D", path: "/m/d.flac")
+        let list = try store.createPlaylist(name: "Evening")
+        try insertPlaylistItem(store, playlistID: list.id, trackID: a.id, position: 0)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: b.id, position: 1)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: c.id, position: 2)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: d.id, position: 3)
+
+        // Reorder: swap the first two, the same shape of statement a drag-and-drop
+        // reorder will issue.
+        try store.write { db in
+            let st = try store.statement("""
+                UPDATE playlist_items SET position = ?1 WHERE playlist_id = ?2 AND track_id = ?3
+                """, db)
+            defer { st.reset() }
+            st.bind(1, int: Int64(0)); st.bind(2, int: list.id); st.bind(3, int: b.id)
+            try st.run()
+            st.reset()
+            st.bind(1, int: Int64(1)); st.bind(2, int: list.id); st.bind(3, int: a.id)
+            try st.run()
+        }
+
+        // Remove the item now at position 2 and close the gap it leaves, in the same
+        // write (GRDB's own transaction), rather than leaving a hole for a later insert
+        // to land on.
+        try store.write { db in
+            let delete = try store.statement(
+                "DELETE FROM playlist_items WHERE playlist_id = ?1 AND track_id = ?2", db)
+            delete.reset()
+            delete.bind(1, int: list.id)
+            delete.bind(2, int: c.id)
+            try delete.run()
+            delete.reset()
+
+            let compact = try store.statement("""
+                UPDATE playlist_items SET position = position - 1
+                WHERE playlist_id = ?1 AND position > ?2
+                """, db)
+            compact.reset()
+            compact.bind(1, int: list.id)
+            compact.bind(2, int: Int64(2))
+            try compact.run()
+            compact.reset()
+        }
+
+        let positions = try playlistItemPositions(store, playlistID: list.id)
+        #expect(positions.sorted() == Array(0..<positions.count))
+        #expect(Set(positions).count == positions.count)
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [b.id, a.id, d.id])
+    }
 }
 
 // MARK: - Test helpers for the playlist_items schema
@@ -240,6 +307,20 @@ func playlistItemTrackIDs(_ store: LibraryStore, playlistID: Int64) throws -> [I
         st.bind(1, int: playlistID)
         var out: [Int64] = []
         while try st.step() { out.append(st.int64(0)) }
+        return out
+    }
+}
+
+/// The raw position values of a playlist's items, unordered — for asserting the dense
+/// 0..n-1 scheme holds, since nothing at the schema level enforces it.
+func playlistItemPositions(_ store: LibraryStore, playlistID: Int64) throws -> [Int] {
+    try store.read { db in
+        let st = try store.statement(
+            "SELECT position FROM playlist_items WHERE playlist_id = ?1", db)
+        defer { st.reset() }
+        st.bind(1, int: playlistID)
+        var out: [Int] = []
+        while try st.step() { out.append(st.int(0)) }
         return out
     }
 }

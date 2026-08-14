@@ -14,6 +14,7 @@ public enum LibraryError: Error, CustomStringConvertible {
     case notOpen
     case sqlite(code: Int32, message: String, sql: String)
     case upsertReturnedNoRow(path: String)
+    case createPlaylistReturnedNoRow(name: String)
 
     public var description: String {
         switch self {
@@ -23,6 +24,8 @@ public enum LibraryError: Error, CustomStringConvertible {
             return "SQLite error \(code): \(message) — \(sql.prefix(200))"
         case let .upsertReturnedNoRow(path):
             return "The library did not return a row id for \(path)."
+        case let .createPlaylistReturnedNoRow(name):
+            return "The library did not return a row id when creating playlist \"\(name)\"."
         }
     }
 }

@@ -62,6 +62,12 @@ public final class LibraryStore: LibraryStoring {
         var config = Configuration()
         config.journalMode = .wal
         config.prepareDatabase { db in
+            // Load-bearing: ON DELETE CASCADE on playlist_items.track_id (LibrarySchema.swift)
+            // only fires when foreign keys are enforced on this connection. GRDB 7.11.1
+            // already defaults Configuration.foreignKeysEnabled to true and issues this
+            // pragma itself, but it is stated explicitly here so it survives a future change
+            // to Configuration.
+            try db.execute(sql: "PRAGMA foreign_keys = ON")
             // NORMAL is the right durability trade for a media library in WAL mode:
             // a power cut can cost the last commit, never the database.
             try db.execute(sql: "PRAGMA synchronous = NORMAL")
