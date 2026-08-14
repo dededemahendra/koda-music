@@ -197,49 +197,84 @@ struct FormatBadge: View {
 
 /// What follows the current track, straight from the player's queue.
 ///
-/// The panel is sized to its rows, not to the window: two tracks give a two-row card,
-/// and only a long queue grows it as far as `maxHeight` before it starts scrolling.
+/// The panel is sized to its rows, not to the window: two tracks give a two-row card, and
+/// a long queue grows only as far as a whole number of rows fits inside `maxHeight`.
+/// Clamping to the raw height instead sliced the last row through the middle.
 struct UpNextList: View {
     @EnvironmentObject private var model: AppModel
     let tracks: [Track]
     /// Ceiling for the card, normally the height of the cover beside it.
     var maxHeight: CGFloat = .infinity
 
-    private static let rowHeight: CGFloat = 56
-    private static let artSide: CGFloat = 44
     /// Vertical padding, header line and the gap under it.
-    private static let chrome: CGFloat = 14 + 14 + Theme.gapTight + 14
+    static let chrome: CGFloat = 14 + 14 + Theme.gapTight + 14
 
     private var shown: [Track] { Array(tracks.prefix(50)) }
 
-    private var contentHeight: CGFloat {
-        Self.chrome + CGFloat(shown.count) * Self.rowHeight
+    /// How many whole rows fit under `maxHeight`. Never fewer than one: a header over a
+    /// sliver of a row is worse than a card that overflows a very short window.
+    static func wholeRowCount(maxHeight: CGFloat, rowHeight: CGFloat, chrome: CGFloat) -> Int {
+        guard maxHeight.isFinite, rowHeight > 0 else { return .max }
+        return max(1, Int(((maxHeight - chrome) / rowHeight).rounded(.down)))
     }
+
+    static func panelHeight(rowCount: Int, visibleRows: Int,
+                            rowHeight: CGFloat, chrome: CGFloat) -> CGFloat {
+        chrome + CGFloat(min(rowCount, visibleRows)) * rowHeight
+    }
+
+    private var visibleRows: Int {
+        Self.wholeRowCount(maxHeight: maxHeight,
+                           rowHeight: Theme.queueRowHeight,
+                           chrome: Self.chrome)
+    }
+
+    private var scrolls: Bool { shown.count > visibleRows }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("UP NEXT")
-                .font(.kodaLabel)
-                .foregroundStyle(Theme.textTertiary)
-                .frame(height: 14)
-                .padding(.horizontal, 14)
-                .padding(.bottom, Theme.gapTight)
+            HStack(spacing: Theme.gapTight) {
+                Text("UP NEXT")
+                    .font(.kodaLabel)
+                    .foregroundStyle(Theme.textTertiary)
+                Spacer(minLength: 0)
+                // The count is stated because the card no longer shows the whole list.
+                Text("\(shown.count)")
+                    .font(.kodaNumericSmall)
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            .frame(height: 14)
+            .padding(.horizontal, 14)
+            .padding(.bottom, Theme.gapTight)
 
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { track in
                         QueueRow(track: track, isCurrent: false,
-                                 artSide: Self.artSide, artCorner: Theme.cornerMedium,
-                                 height: Self.rowHeight) {
+                                 artSide: Theme.queueArtSide, artCorner: Theme.cornerMedium,
+                                 height: Theme.queueRowHeight) {
                             model.play(track, in: model.queue.isEmpty ? tracks : model.queue)
                         }
                     }
                 }
             }
             .scrollIndicators(.never)
+            // The hint that there is more: the last visible row fades out instead of
+            // being cut through.
+            .mask(
+                LinearGradient(
+                    stops: scrolls
+                        ? [.init(color: .black, location: 0),
+                           .init(color: .black, location: 0.86),
+                           .init(color: .black.opacity(0), location: 1)]
+                        : [.init(color: .black, location: 0), .init(color: .black, location: 1)],
+                    startPoint: .top, endPoint: .bottom
+                )
+            )
         }
         .padding(.vertical, 14)
-        .frame(height: min(contentHeight, maxHeight))
+        .frame(height: Self.panelHeight(rowCount: shown.count, visibleRows: visibleRows,
+                                        rowHeight: Theme.queueRowHeight, chrome: Self.chrome))
         .background(
             RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
                 .fill(Color.black.opacity(0.28))

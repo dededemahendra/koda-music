@@ -47,6 +47,10 @@ public enum Theme {
     /// hidden-title-bar window.
     public static let trafficLightInset: CGFloat = 78
     public static let queueWidth: CGFloat = 300
+    /// Queue rows are the same size wherever they appear: the Up Next card on the
+    /// now-playing screen and the transport's queue drawer show the same content.
+    public static let queueRowHeight: CGFloat = 56
+    public static let queueArtSide: CGFloat = 44
 
     // MARK: Spacing
 
