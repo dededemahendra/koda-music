@@ -50,7 +50,7 @@ let package = Package(
 
         .testTarget(
             name: "KodaTests",
-            dependencies: ["KodaCore", "KodaMetadata", "KodaLibrary", "KodaAudio"],
+            dependencies: ["KodaCore", "KodaMetadata", "KodaLibrary", "KodaAudio", "KodaUI"],
             swiftSettings: mode
         ),
     ]
