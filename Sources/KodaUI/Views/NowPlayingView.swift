@@ -265,9 +265,7 @@ struct UpNextList: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { track in
-                        QueueRow(track: track, isCurrent: false,
-                                 artSide: Theme.queueArtSide, artCorner: Theme.cornerMedium,
-                                 height: Theme.queueRowHeight) {
+                        QueueRow(track: track, isCurrent: false) {
                             model.play(track, in: model.queue.isEmpty ? tracks : model.queue)
                         }
                     }
@@ -304,10 +302,11 @@ struct UpNextList: View {
 struct QueueRow: View {
     let track: Track
     let isCurrent: Bool
-    /// Defaults suit the narrow queue drawer; the now-playing card asks for more.
-    var artSide: CGFloat = 30
-    var artCorner: CGFloat = 3
-    var height: CGFloat = 42
+    /// One size everywhere. The Up Next card and the transport's queue drawer show the
+    /// same rows, so they are drawn from the same tokens rather than two sets of defaults.
+    var artSide: CGFloat = Theme.queueArtSide
+    var artCorner: CGFloat = Theme.cornerMedium
+    var height: CGFloat = Theme.queueRowHeight
     let play: () -> Void
     @State private var hover = false
 

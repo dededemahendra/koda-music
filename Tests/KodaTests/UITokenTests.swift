@@ -1,6 +1,8 @@
 import Testing
+import Foundation
 import CoreGraphics
 @testable import KodaUI
+import KodaCore
 
 @Suite("UI metrics")
 @MainActor
@@ -57,5 +59,15 @@ struct UITokenTests {
         // 48 + 1*56 = 104: exactly one row's worth of space. Must stay one, not round up
         // to two, guarding the same `.rounded(.down)` behaviour at the smallest boundary.
         #expect(UpNextList.wholeRowCount(maxHeight: 104, rowHeight: row, chrome: chrome) == 1)
+    }
+
+    @Test func everyQueueRowIsTheSameSize() {
+        let track = Track(id: 1, url: URL(fileURLWithPath: "/a.flac"), title: "t", artist: "a",
+                          albumArtist: "a", album: "al", duration: 100,
+                          sampleRate: 44100, codec: .flac)
+        let row = QueueRow(track: track, isCurrent: false, play: { })
+        #expect(row.height == Theme.queueRowHeight)
+        #expect(row.artSide == Theme.queueArtSide)
+        #expect(row.artCorner == Theme.cornerMedium)
     }
 }
