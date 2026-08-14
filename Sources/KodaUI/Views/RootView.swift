@@ -133,6 +133,8 @@ public struct RootView: View {
                 } else {
                     missing("This artist is no longer in your library.")
                 }
+            case .playlist:
+                missing("Playlists aren't available yet.")
             }
         }
     }
