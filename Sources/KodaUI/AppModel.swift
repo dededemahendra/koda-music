@@ -43,6 +43,16 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var queue: [Track] = []
     @Published public private(set) var upNext: [Track] = []
 
+    /// Bumped only when the user deliberately starts a track — `play(_:in:)`, `next()`,
+    /// `previous()` — never by the engine's own auto-advance in `handleTrackFinished()`.
+    /// RootView watches this (not `currentTrack`) to decide when a track change should
+    /// take the keyboard away from search: auto-advance mid-search must not steal focus
+    /// out from under someone still typing, but the user reaching for a different track
+    /// should. Both paths can end up inside the shared `startCurrent()`, so the signal
+    /// is raised by the callers that know which kind of change this is, not by the
+    /// method they share.
+    @Published public private(set) var userDidStartTrack = 0
+
     // MARK: - Published housekeeping
 
     @Published public private(set) var scanProgress: ScanProgress?
@@ -365,6 +375,7 @@ public final class AppModel: ObservableObject {
     // MARK: - Playback commands
 
     public func play(_ track: Track, in context: [Track]) {
+        userDidStartTrack &+= 1
         let ctx = context.isEmpty ? [track] : context
         let start = ctx.firstIndex(where: { $0.id == track.id })
             ?? ctx.firstIndex(where: { $0.url == track.url })
@@ -410,6 +421,7 @@ public final class AppModel: ObservableObject {
 
     public func next() {
         guard !order.isEmpty else { return }
+        userDidStartTrack &+= 1
         guard let pos = followingOrderPos(honourRepeatOne: false) else {
             stopPlayback()
             return
@@ -420,6 +432,7 @@ public final class AppModel: ObservableObject {
 
     public func previous() {
         guard !order.isEmpty else { return }
+        userDidStartTrack &+= 1
 
         // Standard transport behaviour: the first press restarts the track, a second
         // one within the first few seconds steps back.

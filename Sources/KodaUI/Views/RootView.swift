@@ -46,9 +46,12 @@ public struct RootView: View {
         .onChange(of: nav.searchDismissals) { _, _ in
             searchFocused = false
         }
-        // Starting a track means the pointer has left the search field. If the field kept
-        // the keyboard, the next Space would be typed into it rather than pausing.
-        .onChange(of: model.currentTrack?.id) { _, _ in
+        // The user reaching for a different track means the pointer has left the search
+        // field. If the field kept the keyboard, the next Space would be typed into it
+        // rather than pausing. Deliberately keyed off `userDidStartTrack`, not
+        // `currentTrack`: the engine's own auto-advance also changes `currentTrack` and
+        // must not steal focus out from under someone still typing a query.
+        .onChange(of: model.userDidStartTrack) { _, _ in
             searchFocused = false
         }
         // Now Playing is an opaque full-screen overlay (see `shell`'s outer ZStack): it
