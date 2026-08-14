@@ -47,10 +47,17 @@ public enum Theme {
     /// hidden-title-bar window.
     public static let trafficLightInset: CGFloat = 78
     public static let queueWidth: CGFloat = 300
-    /// Queue rows are the same size wherever they appear: the Up Next card on the
-    /// now-playing screen and the transport's queue drawer show the same content.
+    /// Row size for the Up Next card on the now-playing screen. The transport's queue
+    /// drawer intentionally stays smaller (`QueueRow`'s own 30pt/42pt defaults): it is a
+    /// narrow sidebar showing the whole queue, not a wide card showing a handful of
+    /// tracks, so it doesn't call out to these tokens.
     public static let queueRowHeight: CGFloat = 56
     public static let queueArtSide: CGFloat = 44
+    /// How much of the Up Next card's bottom row the scroll fade covers, expressed as a
+    /// fraction of one row. `1` fades the whole trailing row from opaque to transparent;
+    /// the fade's start point is derived from this and the number of visible rows so it
+    /// always covers about one row's worth of height, not a fixed fraction of the card.
+    public static let queueFadeRows: CGFloat = 1
 
     // MARK: Spacing
 

@@ -231,6 +231,21 @@ struct UpNextList: View {
 
     private var scrolls: Bool { shown.count > visibleRows }
 
+    /// Where the bottom fade starts, as a fraction of the ScrollView's rendered height
+    /// (which is exactly `visibleRows * rowHeight`, since the header and padding around
+    /// it are fixed chrome outside the ScrollView). A fixed fraction like 0.86 only fades
+    /// one row's worth at 7 visible rows; at 2 or 3 rows (the common case once `maxHeight`
+    /// is clamped near `Metrics.minArtwork`) it would fade only a sliver. Deriving it from
+    /// `visibleRows` keeps the fade covering `fadeRows` rows at any size.
+    static func fadeStart(visibleRows: Int, fadeRows: CGFloat) -> CGFloat {
+        guard visibleRows > 0 else { return 1 }
+        return max(0, 1 - fadeRows / CGFloat(visibleRows))
+    }
+
+    private var fadeStart: CGFloat {
+        Self.fadeStart(visibleRows: visibleRows, fadeRows: Theme.queueFadeRows)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Theme.gapTight) {
@@ -265,7 +280,7 @@ struct UpNextList: View {
                 LinearGradient(
                     stops: scrolls
                         ? [.init(color: .black, location: 0),
-                           .init(color: .black, location: 0.86),
+                           .init(color: .black, location: fadeStart),
                            .init(color: .black.opacity(0), location: 1)]
                         : [.init(color: .black, location: 0), .init(color: .black, location: 1)],
                     startPoint: .top, endPoint: .bottom
