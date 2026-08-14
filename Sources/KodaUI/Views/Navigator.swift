@@ -34,7 +34,19 @@ final class Navigator: ObservableObject {
         }
     }
 
+    /// Bumped whenever something outside the search field wants the field to give the
+    /// keyboard back. RootView watches this and drops focus.
+    ///
+    /// A counter rather than a Bool: the same request can arrive twice in a row (choosing
+    /// the section you are already on), and a Bool would publish no change the second time.
+    @Published private(set) var searchDismissals = 0
+
+    func dismissSearch() { searchDismissals &+= 1 }
+
     func go(_ next: Route) {
+        // Before the guard: re-choosing the current section is exactly the path that
+        // leaves a blank query holding the keyboard.
+        dismissSearch()
         guard next != route else { return }
         backStack.append(route)
         forwardStack.removeAll()

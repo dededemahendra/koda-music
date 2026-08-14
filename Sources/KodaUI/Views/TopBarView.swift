@@ -48,14 +48,25 @@ struct SearchField: View {
                 .font(.kodaBody)
                 .foregroundStyle(Theme.textPrimary)
                 .focused($focused)
+                // NSTextField's built-in cancel clears the text and keeps first responder,
+                // which leaves an invisible empty query owning the keyboard.
+                .onKeyPress(.escape) {
+                    text = ""
+                    focused = false
+                    return .handled
+                }
 
             if !text.isEmpty {
-                Button { text = "" } label: {
+                Button {
+                    text = ""
+                    focused = false
+                } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .buttonStyle(.plain)
+                .help("Clear search")
             }
         }
         .padding(.horizontal, Theme.gap)

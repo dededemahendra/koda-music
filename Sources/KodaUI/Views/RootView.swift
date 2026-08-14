@@ -40,9 +40,16 @@ public struct RootView: View {
         .frame(minWidth: 900, minHeight: 560)
         .background(Theme.canvas)
         .environmentObject(nav)
-        .background(findShortcut)
         .onReceive(NotificationCenter.default.publisher(for: .kodaFocusSearch)) { _ in
             searchFocused = true
+        }
+        .onChange(of: nav.searchDismissals) { _, _ in
+            searchFocused = false
+        }
+        // Starting a track means the pointer has left the search field. If the field kept
+        // the keyboard, the next Space would be typed into it rather than pausing.
+        .onChange(of: model.currentTrack?.id) { _, _ in
+            searchFocused = false
         }
     }
 
@@ -131,14 +138,4 @@ public struct RootView: View {
         )
     }
 
-    /// ⌘F focuses the search field. Carried by a zero-size button so the shortcut
-    /// works whether or not the app installs a Find menu command.
-    private var findShortcut: some View {
-        Button("Find") { searchFocused = true }
-            .keyboardShortcut("f", modifiers: .command)
-            .buttonStyle(.plain)
-            .opacity(0)
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
-    }
 }
