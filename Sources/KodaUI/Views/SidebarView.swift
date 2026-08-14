@@ -37,8 +37,11 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Clearance for the traffic lights of the hidden title bar.
-            Color.clear.frame(height: Theme.trafficLightInset - 34)
+            // Clearance for the traffic lights of the hidden title bar, and the left half
+            // of the window's only drag handle.
+            WindowDragArea()
+                .frame(height: Theme.trafficLightInset - 34)
+                .frame(maxWidth: .infinity)
 
             Text("Koda")
                 .font(.kodaWordmark)

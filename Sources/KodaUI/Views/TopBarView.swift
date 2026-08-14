@@ -21,7 +21,10 @@ struct TopBarView: View {
             SearchField(text: $model.searchQuery, focused: $searchFocused)
                 .frame(width: 260)
 
-            Spacer(minLength: 0)
+            // The empty right-hand end of the top bar is the other half of the window's
+            // drag handle. Everything to its left is a control and must not move the window.
+            WindowDragArea()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, Theme.gutter)
         .frame(height: Theme.topBarHeight)

@@ -40,7 +40,11 @@ final class KodaLaunchDelegate: NSObject, NSApplicationDelegate {
         window.backgroundColor = NSColor(srgbRed: 0.043, green: 0.043, blue: 0.055, alpha: 1)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.isMovableByWindowBackground = true
+        // OFF on purpose. With it on, AppKit starts a window drag on mouseDown over any
+        // non-opaque view, before SwiftUI's DragGesture can recognise: a 200pt drag on the
+        // scrubber moved the window 200pt and never seeked. Drag is opt-in through
+        // KodaUI's WindowDragArea, which covers only the empty title strip.
+        window.isMovableByWindowBackground = false
         window.tabbingMode = .disallowed
         if window.title != "Koda Music" { window.title = "Koda Music" }
     }
