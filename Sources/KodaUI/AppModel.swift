@@ -36,6 +36,33 @@ public final class AppModel: ObservableObject {
     @Published public var searchQuery: String = ""
     @Published public private(set) var searchResults: [Track] = []
 
+    /// Which rows are selected, and in what order they are shown. Lives here rather
+    /// than in a view because the drop handler that has to expand a drag is in the
+    /// sidebar, nowhere near the list the drag started in.
+    @Published public private(set) var selection = TrackSelection()
+
+    public enum SelectionModifier: Sendable { case replace, toggle, extend }
+
+    public func selectTrack(_ id: Int64, in context: [Int64], modifier: SelectionModifier) {
+        switch modifier {
+        case .replace: selection.replace(with: id, in: context)
+        case .toggle:  selection.toggle(id, in: context)
+        case .extend:  selection.extend(to: id, in: context)
+        }
+    }
+
+    public func clearSelection() { selection.clear() }
+
+    /// What a row command should act on: the whole selection when the row is part of it,
+    /// otherwise just that row. The same rule as a drag, so a right-click on a selected
+    /// row and a drag of a selected row do the same thing.
+    public func tracksForCommand(startingAt track: Track, shownIn shown: [Track]) -> [Track] {
+        let ids = selection.expanded(dragged: track.id)
+        guard ids.count > 1 else { return [track] }
+        let wanted = Set(ids)
+        return shown.filter { wanted.contains($0.id) }
+    }
+
     // MARK: - Published playback state
 
     @Published public private(set) var currentTrack: Track?

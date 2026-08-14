@@ -133,6 +133,8 @@ struct TrackRows: View {
     /// Numbering: the row's position in the list, or the track's own tag number.
     var numbersFromTags = false
 
+    private var context: [Int64] { tracks.map(\.id) }
+
     var body: some View {
         LazyVStack(spacing: 0) {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
@@ -141,10 +143,20 @@ struct TrackRows: View {
                     track: track,
                     columns: columns,
                     isCurrent: model.currentTrack?.id == track.id,
-                    isPlaying: model.playbackState == .playing
-                ) {
-                    model.play(track, in: tracks)
-                }
+                    isPlaying: model.playbackState == .playing,
+                    isSelected: model.selection.contains(track.id),
+                    select: { modifier in
+                        model.selectTrack(track.id, in: context, modifier: modifier)
+                    },
+                    play: { model.play(track, in: tracks) }
+                )
+                .draggable(TrackDrag.payload(for: track.id, selection: model.selection))
+                // TODO(Task 18): TrackContextMenu does not exist yet. Restore this
+                // modifier when that view lands.
+                // .contextMenu {
+                //     TrackContextMenu(tracks: model.tracksForCommand(startingAt: track,
+                //                                                     shownIn: tracks))
+                // }
             }
         }
     }
@@ -156,6 +168,8 @@ struct TrackRow: View {
     let columns: TrackColumns
     let isCurrent: Bool
     let isPlaying: Bool
+    let isSelected: Bool
+    let select: (AppModel.SelectionModifier) -> Void
     let play: () -> Void
 
     @State private var hover = false
@@ -166,13 +180,20 @@ struct TrackRow: View {
         HStack(spacing: Theme.gap) {
             // The number is never given up: a list that reads 14, speaker, 16 has
             // lost its index. The glyph sits beside it and the number takes the
-            // accent instead.
+            // accent instead. On hover the glyph becomes the play button, so the row
+            // itself is free to mean "select", the same rule the album grid follows.
             HStack(spacing: 4) {
                 Spacer(minLength: 0)
                 if hover {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 8))
-                        .foregroundStyle(Theme.textPrimary)
+                    Button(action: play) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 8))
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(width: 12, height: 12)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Play \(track.title)")
                 } else if isCurrent {
                     Image(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
                         .font(.system(size: 8))
@@ -212,9 +233,18 @@ struct TrackRow: View {
         }
         .padding(.horizontal, Theme.gutter)
         .frame(height: Theme.rowHeight)
-        .background(hover ? Theme.rowHover : Color.clear)
+        .background(isSelected ? Theme.rowSelected : (hover ? Theme.rowHover : Color.clear))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
-        .onTapGesture(perform: play)
+        // Order matters: the count-2 gesture has to be declared before the count-1
+        // one or SwiftUI resolves the single tap first and a double click never fires.
+        .onTapGesture(count: 2, perform: play)
+        .simultaneousGesture(
+            TapGesture().modifiers(.command).onEnded { select(.toggle) }
+        )
+        .simultaneousGesture(
+            TapGesture().modifiers(.shift).onEnded { select(.extend) }
+        )
+        .onTapGesture { select(.replace) }
     }
 }
