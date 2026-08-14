@@ -1,0 +1,17 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved.bak
+
+# Hand-rolled app bundle from build-app.sh
+build/
+
+# Skill and agent scratch
+.superpowers/
+
+# The user's library database, wherever a dev run happens to drop one
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+.DS_Store
