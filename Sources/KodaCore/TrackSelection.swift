@@ -30,7 +30,12 @@ public struct TrackSelection: Equatable, Sendable {
         self.context = context
         if ids.contains(id) {
             ids.remove(id)
-            if anchor == id { anchor = ids.first }
+            // Re-electing a survivor would be a guess: `ids` is an unordered Set, so
+            // "the new anchor" would be arbitrary and would vary between runs. Clearing
+            // it means a subsequent shift-click starts a fresh anchor at the clicked row
+            // (see `extend`'s fallback to `replace`) rather than extending from somewhere
+            // the user never chose.
+            if anchor == id { anchor = nil }
         } else {
             ids.insert(id)
             anchor = id

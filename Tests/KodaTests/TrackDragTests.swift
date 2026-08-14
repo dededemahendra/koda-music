@@ -22,6 +22,37 @@ struct TrackDragTests {
         #expect(s.ids == [20, 40])
         s.toggle(20, in: list)
         #expect(s.ids == [40])
+        // Toggling a non-anchor row off leaves the anchor untouched.
+        #expect(s.anchor == 40)
+    }
+
+    @Test func commandClickingTheAnchorOffClearsTheAnchor() {
+        var s = TrackSelection()
+        s.replace(with: 20, in: list)
+        s.toggle(40, in: list)
+        #expect(s.anchor == 40)
+        // 40 is the anchor; toggling it off must not re-elect a survivor from the
+        // (unordered) remaining set, since that would be arbitrary.
+        s.toggle(40, in: list)
+        #expect(s.ids == [20])
+        #expect(s.anchor == nil)
+    }
+
+    @Test func shiftClickAfterTheAnchorWasClearedStartsAFreshAnchorAtTheClickedRow() {
+        var s = TrackSelection()
+        s.replace(with: 20, in: list)
+        s.toggle(40, in: list)
+        s.toggle(40, in: list)
+        #expect(s.anchor == nil)
+        // With no anchor, a shift-click behaves like a plain click: it selects only the
+        // clicked row and establishes that row as the new anchor, rather than extending
+        // from an anchor that no longer exists.
+        s.extend(to: 30, in: list)
+        #expect(s.ids == [30])
+        #expect(s.anchor == 30)
+        // The new anchor is real and further shift-clicks extend from it correctly.
+        s.extend(to: 50, in: list)
+        #expect(s.ids == [30, 40, 50])
     }
 
     @Test func shiftClickExtendsFromTheAnchor() {
