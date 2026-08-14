@@ -1,8 +1,6 @@
 import Testing
-import Foundation
 import CoreGraphics
 @testable import KodaUI
-import KodaCore
 
 @Suite("UI metrics")
 @MainActor
@@ -61,13 +59,12 @@ struct UITokenTests {
         #expect(UpNextList.wholeRowCount(maxHeight: 104, rowHeight: row, chrome: chrome) == 1)
     }
 
-    @Test func everyQueueRowIsTheSameSize() {
-        let track = Track(id: 1, url: URL(fileURLWithPath: "/a.flac"), title: "t", artist: "a",
-                          albumArtist: "a", album: "al", duration: 100,
-                          sampleRate: 44100, codec: .flac)
-        let row = QueueRow(track: track, isCurrent: false, play: { })
-        #expect(row.height == Theme.queueRowHeight)
-        #expect(row.artSide == Theme.queueArtSide)
-        #expect(row.artCorner == Theme.cornerMedium)
-    }
+    // `everyQueueRowIsTheSameSize` (previously here) asserted that `QueueRow`'s stored
+    // defaults equalled the Theme tokens. That guard was removed by the Task 7 review
+    // finding: `QueueRow` no longer has `artSide`/`artCorner`/`height` initialiser
+    // parameters at all, so there is nothing left for a call site to override and
+    // nothing left for a runtime test to usefully assert — the two views drawing at
+    // one size is now a compile-time fact (`QueueRow(track:isCurrent:play:)` has no
+    // size parameter to pass), not a runtime one. Re-adding a divergent size at either
+    // call site is a compile error, which is a stronger guarantee than this test gave.
 }

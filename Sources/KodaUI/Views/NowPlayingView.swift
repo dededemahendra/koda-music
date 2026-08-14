@@ -299,20 +299,19 @@ struct UpNextList: View {
     }
 }
 
+/// One size everywhere: this view draws straight from the Theme tokens rather than
+/// taking overridable size parameters, so the Up Next card and the transport's queue
+/// drawer cannot drift apart. A caller cannot pass a different size — there is no
+/// initialiser parameter to pass it through.
 struct QueueRow: View {
     let track: Track
     let isCurrent: Bool
-    /// One size everywhere. The Up Next card and the transport's queue drawer show the
-    /// same rows, so they are drawn from the same tokens rather than two sets of defaults.
-    var artSide: CGFloat = Theme.queueArtSide
-    var artCorner: CGFloat = Theme.cornerMedium
-    var height: CGFloat = Theme.queueRowHeight
     let play: () -> Void
     @State private var hover = false
 
     var body: some View {
         HStack(spacing: Theme.gap) {
-            ArtworkImage(key: track.artworkKey, side: artSide, corner: artCorner)
+            ArtworkImage(key: track.artworkKey, side: Theme.queueArtSide, corner: Theme.cornerMedium)
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.title)
                     .font(.kodaBody)
@@ -329,7 +328,7 @@ struct QueueRow: View {
                 .foregroundStyle(Theme.textTertiary)
         }
         .padding(.horizontal, 14)
-        .frame(height: height)
+        .frame(height: Theme.queueRowHeight)
         .background(hover ? Theme.rowHover : Color.clear)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
