@@ -151,6 +151,10 @@ struct PlaylistStoreTests {
         #expect(stored.duration == 180)      // 60 + 120
     }
 
+    // playlistTracks INNER JOINs tracks, so it would silently exclude an orphaned
+    // playlist_items row even if the ON DELETE CASCADE never fired — asserting through it
+    // proves nothing about the cascade. Assert against playlist_items directly (via
+    // playlistItemTrackIDs) instead, which has no JOIN to hide a surviving stale row.
     @Test func deletingTheTrackTakesItsPlaylistEntryWithIt() throws {
         let (store, dir) = try makeTempStore()
         defer { store.close(); try? FileManager.default.removeItem(at: dir) }
@@ -159,7 +163,50 @@ struct PlaylistStoreTests {
         try store.appendToPlaylist(id: list.id, trackIDs: tracks.map(\.id))
 
         try store.deleteTracks(urls: [tracks[1].url])
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [tracks[0].id, tracks[2].id])
         #expect(try store.playlistTracks(id: list.id).map(\.title) == ["Track 1", "Track 3"])
+    }
+
+    // The exact sequence that produces a gap under the corrected invariant: a cascade
+    // delete removes the middle item's row without renumbering ({0,1,2} -> {0,2}), then
+    // appendToPlaylist's MAX(position)+1 continues from the surviving max, landing on 3
+    // rather than closing the gap ({0,2,3}). Positions stay unique and strictly increasing
+    // in play order, which is all playlistTracks (ORDER BY position) requires - density is
+    // not asserted here because the corrected ruling says it is not guaranteed.
+    @Test func appendAfterACascadeDeleteLeavesUniqueStrictlyIncreasingPositions() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+        try store.appendToPlaylist(id: list.id, trackIDs: tracks.map(\.id))
+
+        // Delete the middle track from the library; its playlist_items row goes with it
+        // via ON DELETE CASCADE, which PlaylistStore never observes or renumbers for.
+        try store.deleteTracks(urls: [tracks[1].url])
+
+        let fourth = try store.upsert(url: URL(fileURLWithPath: "/m/4.flac"),
+                                       metadata: {
+                                           var meta = RawMetadata()
+                                           meta.title = "Track 4"
+                                           meta.artist = "Marion Vale"
+                                           meta.album = "Late Night"
+                                           meta.duration = 240
+                                           meta.sampleRate = 44100
+                                           meta.codec = .flac
+                                           return meta
+                                       }(), artworkKey: nil, fileSize: 1,
+                                       modifiedAt: Date(timeIntervalSince1970: 0), fileID: nil)
+        try store.appendToPlaylist(id: list.id, trackIDs: [fourth.id])
+
+        // Fetched in position order, so a strictly-increasing check here is a direct
+        // check on the stored values, not an artefact of re-sorting them first.
+        let ordered = try orderedPlaylistItemPositions(store, playlistID: list.id)
+        #expect(ordered.count == 3)
+        #expect(zip(ordered, ordered.dropFirst()).allSatisfy(<))   // strictly increasing
+        #expect(Set(ordered).count == ordered.count)               // unique (implied above,
+                                                                     // asserted directly too)
+        #expect(try store.playlistTracks(id: list.id).map(\.title)
+                == ["Track 1", "Track 3", "Track 4"])
     }
 
     @Test func aFreshPlaylistHasNoTracks() throws {
@@ -167,6 +214,43 @@ struct PlaylistStoreTests {
         defer { store.close(); try? FileManager.default.removeItem(at: dir) }
         let list = try store.createPlaylist(name: "Empty")
         #expect(try store.playlistTracks(id: list.id).isEmpty)
+    }
+
+    // A stale track ID (deleted from the library, or simply never valid) makes the
+    // playlist_items FK insert throw. Both mutators run inside db.inSavepoint, which
+    // rolls back on throw, so this proves the playlist is left exactly as it was rather
+    // than half-applied. Tasks 12-16 feed this API IDs sourced from the UI, which can be
+    // stale by the time the call lands, so this is not a hypothetical.
+    @Test func appendToPlaylistWithAStaleTrackIDThrowsAndLeavesThePlaylistUnchanged() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+        try store.appendToPlaylist(id: list.id, trackIDs: [tracks[0].id])
+
+        let staleID = tracks.map(\.id).max()! + 1000
+        #expect(throws: (any Error).self) {
+            try store.appendToPlaylist(id: list.id, trackIDs: [tracks[1].id, staleID])
+        }
+
+        // Rolled back atomically: not even the valid track from the failed call landed.
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [tracks[0].id])
+    }
+
+    @Test func setPlaylistItemsWithAStaleTrackIDThrowsAndLeavesThePlaylistUnchanged() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+        try store.appendToPlaylist(id: list.id, trackIDs: [tracks[0].id, tracks[2].id])
+
+        let staleID = tracks.map(\.id).max()! + 1000
+        #expect(throws: (any Error).self) {
+            try store.setPlaylistItems(id: list.id, trackIDs: [tracks[1].id, staleID])
+        }
+
+        // Rolled back atomically: the old membership survives, not a half-cleared table.
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [tracks[0].id, tracks[2].id])
     }
 
     // playlist_items has no UNIQUE(playlist_id, position) (see LibrarySchema), so the dense
@@ -441,6 +525,20 @@ func playlistItemPositions(_ store: LibraryStore, playlistID: Int64) throws -> [
     try store.read { db in
         let st = try store.statement(
             "SELECT position FROM playlist_items WHERE playlist_id = ?1", db)
+        defer { st.reset() }
+        st.bind(1, int: playlistID)
+        var out: [Int] = []
+        while try st.step() { out.append(st.int(0)) }
+        return out
+    }
+}
+
+/// The raw position values of a playlist's items, in position order — for asserting
+/// unique-and-strictly-increasing directly on the stored values (not on a sorted copy).
+func orderedPlaylistItemPositions(_ store: LibraryStore, playlistID: Int64) throws -> [Int] {
+    try store.read { db in
+        let st = try store.statement(
+            "SELECT position FROM playlist_items WHERE playlist_id = ?1 ORDER BY position", db)
         defer { st.reset() }
         st.bind(1, int: playlistID)
         var out: [Int] = []

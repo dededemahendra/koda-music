@@ -111,12 +111,19 @@ extension LibraryStore {
     // MARK: - Membership (Task 11)
     //
     // Items are addressed by position, never by track: playlist_items has no
-    // UNIQUE(playlist_id, track_id), so the same track may appear twice. What it also
-    // has no constraint for is the dense 0..n-1 position scheme itself — SQLite checks
-    // uniqueness per statement, so a bulk position shift would transiently collide
-    // with itself if there were one. Every mutator below is the thing upholding that
-    // invariant: appendToPlaylist always continues from MAX(position)+1, and
-    // setPlaylistItems always rewrites 0..n-1 from scratch.
+    // UNIQUE(playlist_id, track_id), so the same track may appear twice.
+    //
+    // The invariant that actually matters: positions within a playlist are unique and
+    // strictly increasing in play order. That's all playlistTracks needs — it sorts by
+    // position and is perfectly happy with gaps. Density (0..n-1) is NOT that invariant;
+    // it's a stronger property this type's own mutators happen to maintain when they're
+    // the only thing touching the table (appendToPlaylist continues from MAX(position)+1,
+    // setPlaylistItems rewrites 0..n-1 from scratch on every call). It is not guaranteed
+    // globally: deleting a track from the library removes its playlist_items row via
+    // ON DELETE CASCADE, a mutation path this type never observes and so cannot renumber
+    // for. {0,1,2} can become {0,2} that way, and a later appendToPlaylist correctly
+    // continues from MAX(position)+1 = 3, leaving {0,2,3} — unique and strictly increasing,
+    // but not dense. That's fine: nothing in the app depends on density, only on order.
 
     public func playlistTracks(id: Int64) throws -> [Track] {
         let sql = """

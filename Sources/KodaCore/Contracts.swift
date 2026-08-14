@@ -68,9 +68,14 @@ public protocol LibraryStoring: AnyObject {
 
     /// In playlist order. May contain the same track more than once.
     func playlistTracks(id: Int64) throws -> [Track]
+    /// Throws if any `trackIDs` entry is not a track ID currently in the library (the
+    /// `playlist_items` foreign key rejects it). The whole call rolls back atomically on
+    /// throw, so a stale ID cannot land part of the batch and leave the playlist half-changed.
     func appendToPlaylist(id: Int64, trackIDs: [Int64]) throws
     /// Replaces the whole ordered membership. Reorder and remove are both expressed
     /// this way: the caller computes the list it wants and hands it over.
+    /// Throws under the same stale-ID condition as `appendToPlaylist`, with the same
+    /// atomic rollback: the previous membership is left untouched, not half-cleared.
     func setPlaylistItems(id: Int64, trackIDs: [Int64]) throws
 }
 
