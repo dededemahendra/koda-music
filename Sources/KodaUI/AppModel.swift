@@ -72,15 +72,21 @@ public final class AppModel: ObservableObject {
 
     // MARK: - Queue internals
     //
-    // `queue` is the play context in its natural order. `order` is a permutation of
-    // its indices — the identity when shuffle is off, a fixed shuffled order when it
-    // is on. Keeping the order fixed rather than picking a random track each time is
-    // what makes previous() coherent and stops a track repeating before the rest of
-    // the queue has been heard.
+    // The mechanics live in KodaCore.PlayQueue so they can be tested without a window,
+    // a database or an audio device. This class keeps only the published mirrors.
 
-    private var order: [Int] = []
-    private var orderPos: Int = -1
+    private var q = PlayQueue()
     private var consecutiveLoadFailures = 0
+
+    /// Republish everything the views read off the queue. Called after every edit.
+    private func publishQueue() {
+        queue = q.orderedTracks
+        upNext = q.upNext
+        currentTrack = q.current
+    }
+
+    /// Index into `queue` of what is playing, or -1 when nothing is.
+    public var currentQueueIndex: Int { q.position }
 
     // MARK: - Plumbing
 
@@ -328,10 +334,9 @@ public final class AppModel: ObservableObject {
     /// A rescan can rewrite tags underneath a queue that is already playing. Swap the
     /// stale copies for the fresh ones without disturbing the play order.
     private func refreshQueueAgainstLibrary() {
-        guard !queue.isEmpty else { return }
-        queue = queue.map { tracksByURL[$0.url] ?? $0 }
-        if let track = trackAtOrderPos { currentTrack = track }
-        rebuildUpNext()
+        guard !q.isEmpty else { return }
+        q.refresh(from: tracksByURL)
+        publishQueue()
     }
 
     public func tracks(inAlbum albumKey: String) -> [Track] {
@@ -380,8 +385,8 @@ public final class AppModel: ObservableObject {
         let start = ctx.firstIndex(where: { $0.id == track.id })
             ?? ctx.firstIndex(where: { $0.url == track.url })
             ?? 0
-        queue = ctx
-        buildOrder(startingAtQueueIndex: start)
+        q.load(ctx, startingAt: start, shuffled: shuffleEnabled)
+        publishQueue()
         startCurrent()
     }
 
@@ -420,18 +425,19 @@ public final class AppModel: ObservableObject {
     }
 
     public func next() {
-        guard !order.isEmpty else { return }
+        guard !q.isEmpty else { return }
         userDidStartTrack &+= 1
-        guard let pos = followingOrderPos(honourRepeatOne: false) else {
+        guard let pos = q.followingPosition(repeatMode: repeatMode, honourRepeatOne: false) else {
             stopPlayback()
             return
         }
-        orderPos = pos
+        q.seekPosition(to: pos)
+        publishQueue()
         startCurrent()
     }
 
     public func previous() {
-        guard !order.isEmpty else { return }
+        guard !q.isEmpty else { return }
         userDidStartTrack &+= 1
 
         // Standard transport behaviour: the first press restarts the track, a second
@@ -440,16 +446,18 @@ public final class AppModel: ObservableObject {
             seek(to: 0)
             return
         }
-        if orderPos <= 0 {
-            if repeatMode != .off && order.count > 1 {
-                orderPos = order.count - 1
+        if q.position <= 0 {
+            if repeatMode != .off && q.order.count > 1 {
+                q.seekPosition(to: q.order.count - 1)
+                publishQueue()
                 startCurrent()
             } else {
                 seek(to: 0)
             }
             return
         }
-        orderPos -= 1
+        q.seekPosition(to: q.position - 1)
+        publishQueue()
         startCurrent()
     }
 
@@ -466,12 +474,8 @@ public final class AppModel: ObservableObject {
     public func toggleShuffle() {
         shuffleEnabled.toggle()
         defaults.set(shuffleEnabled, forKey: Keys.shuffle)
-
-        let anchor = (orderPos >= 0 && orderPos < order.count) ? order[orderPos] : 0
-        if !queue.isEmpty {
-            buildOrder(startingAtQueueIndex: anchor)
-        }
-        rebuildUpNext()
+        q.reshuffle(shuffleEnabled)
+        publishQueue()
         updateNextUp()
         saveSession()
     }
@@ -489,87 +493,41 @@ public final class AppModel: ObservableObject {
 
     // MARK: - Queue mechanics
 
-    private var trackAtOrderPos: Track? {
-        guard orderPos >= 0, orderPos < order.count else { return nil }
-        let index = order[orderPos]
-        guard index >= 0, index < queue.count else { return nil }
-        return queue[index]
-    }
-
-    private func buildOrder(startingAtQueueIndex index: Int) {
-        guard !queue.isEmpty else {
-            order = []
-            orderPos = -1
-            return
-        }
-        let start = max(0, min(index, queue.count - 1))
-        if shuffleEnabled {
-            var rest = Array(queue.indices)
-            rest.remove(at: start)
-            rest.shuffle()
-            order = [start] + rest
-            orderPos = 0
-        } else {
-            order = Array(queue.indices)
-            orderPos = start
-        }
-    }
-
-    /// The position that plays after the current one, or nil when the queue is done.
-    /// `honourRepeatOne` separates the automatic advance (repeat-one replays the same
-    /// track) from a deliberate skip (repeat-one still moves on).
-    private func followingOrderPos(honourRepeatOne: Bool) -> Int? {
-        guard !order.isEmpty, orderPos >= 0 else { return nil }
-        if honourRepeatOne && repeatMode == .one { return orderPos }
-        let next = orderPos + 1
-        if next < order.count { return next }
-        return repeatMode == .off ? nil : 0
-    }
-
-    private func rebuildUpNext() {
-        guard orderPos >= 0, orderPos + 1 < order.count else {
-            upNext = []
-            return
-        }
-        upNext = order[(orderPos + 1)...].compactMap { index in
-            index >= 0 && index < queue.count ? queue[index] : nil
-        }
-    }
-
     /// GAPLESS: hand the engine the next track the instant the current one starts, so
     /// it can pre-schedule the join. Called again on every change that could alter
     /// what comes next.
     private func updateNextUp() {
-        guard let pos = followingOrderPos(honourRepeatOne: true),
-              pos >= 0, pos < order.count else {
+        guard let pos = q.followingPosition(repeatMode: repeatMode, honourRepeatOne: true),
+              pos >= 0, pos < q.order.count else {
             audio.setNext(url: nil, gainDB: nil)
             return
         }
-        let index = order[pos]
-        guard index >= 0, index < queue.count else {
-            audio.setNext(url: nil, gainDB: nil)
-            return
-        }
-        let track = queue[index]
-        audio.setNext(url: track.url, gainDB: track.replayGainTrackGain)
+        let track = q.orderedTracks[pos]
+        audio.setNext(url: track.url, gainDB: playbackGainDB(for: track))
     }
 
+    /// The gain handed to the engine for a track. Task 24 replaces this with the
+    /// ReplayGain settings calculation.
+    private func playbackGainDB(for track: Track) -> Double? { track.replayGainTrackGain }
+
     private func startCurrent(at seconds: Double = 0) {
-        guard let track = trackAtOrderPos else {
+        guard let track = q.current else {
             stopPlayback()
             return
         }
         currentTrack = track
 
         do {
-            try audio.load(url: track.url, gainDB: track.replayGainTrackGain)
+            try audio.load(url: track.url, gainDB: playbackGainDB(for: track))
         } catch {
             report(error, doing: "play “\(track.title)”")
             // One bad file must not take the app down, nor stop the album.
             consecutiveLoadFailures += 1
-            if consecutiveLoadFailures < max(1, queue.count),
-               let pos = followingOrderPos(honourRepeatOne: false), pos != orderPos {
-                orderPos = pos
+            if consecutiveLoadFailures < max(1, q.order.count),
+               let pos = q.followingPosition(repeatMode: repeatMode, honourRepeatOne: false),
+               pos != q.position {
+                q.seekPosition(to: pos)
+                publishQueue()
                 startCurrent()
             } else {
                 consecutiveLoadFailures = 0
@@ -584,7 +542,7 @@ public final class AppModel: ObservableObject {
         audio.play()
         playbackState = .playing
 
-        rebuildUpNext()
+        publishQueue()
         updateNextUp()
         pushNowPlaying()
         startTicker()
@@ -597,7 +555,7 @@ public final class AppModel: ObservableObject {
         playbackState = .stopped
         currentTime = 0
         stopTicker()
-        rebuildUpNext()
+        publishQueue()
         pushNowPlaying()
         saveSession()
     }
@@ -605,12 +563,12 @@ public final class AppModel: ObservableObject {
     /// The engine has already moved on to the pre-scheduled track; we only catch our
     /// bookkeeping up. Reloading here would defeat the gapless join.
     private func handleTrackFinished() {
-        guard let pos = followingOrderPos(honourRepeatOne: true) else {
+        guard let pos = q.followingPosition(repeatMode: repeatMode, honourRepeatOne: true) else {
             stopPlayback()
             return
         }
-        orderPos = pos
-        guard let track = trackAtOrderPos else {
+        q.seekPosition(to: pos)
+        guard let track = q.current else {
             stopPlayback()
             return
         }
@@ -619,7 +577,7 @@ public final class AppModel: ObservableObject {
             currentTrack = track
             currentTime = audio.currentTime
             playbackState = .playing
-            rebuildUpNext()
+            publishQueue()
             updateNextUp()
             pushNowPlaying()
             startTicker()
@@ -628,6 +586,64 @@ public final class AppModel: ObservableObject {
             // Nothing was pre-scheduled (or the engine gave up). Start it ourselves.
             startCurrent()
         }
+    }
+
+    // MARK: - Queue editing
+    //
+    // Every one of these can change what plays next, so every one of them calls
+    // updateNextUp(): that is the call that keeps the gapless join pre-scheduled.
+
+    /// Queue these to play straight after the current track.
+    public func playNext(_ newTracks: [Track]) {
+        guard !newTracks.isEmpty else { return }
+        if q.isEmpty {
+            play(newTracks[0], in: newTracks)
+            return
+        }
+        q.insertNext(newTracks)
+        publishQueue()
+        updateNextUp()
+        saveSession()
+    }
+
+    /// Queue these at the end.
+    public func addToQueue(_ newTracks: [Track]) {
+        guard !newTracks.isEmpty else { return }
+        if q.isEmpty {
+            play(newTracks[0], in: newTracks)
+            return
+        }
+        q.append(newTracks)
+        publishQueue()
+        updateNextUp()
+        saveSession()
+    }
+
+    /// Remove entries by their index in `queue`, which is play order.
+    public func removeFromQueue(orderedIndices: IndexSet) {
+        guard !orderedIndices.isEmpty, !q.isEmpty else { return }
+        let lostCurrent = q.remove(orderedIndices: orderedIndices)
+        publishQueue()
+        if q.isEmpty {
+            stopPlayback()
+            return
+        }
+        if lostCurrent {
+            // What was playing is gone; the playhead has landed on its replacement.
+            startCurrent()
+        } else {
+            updateNextUp()
+            saveSession()
+        }
+    }
+
+    /// Reorder by index in `queue`. The playhead follows its track, not its index.
+    public func moveInQueue(orderedIndices: IndexSet, to destination: Int) {
+        guard !orderedIndices.isEmpty, !q.isEmpty else { return }
+        q.move(orderedIndices: orderedIndices, to: destination)
+        publishQueue()
+        updateNextUp()
+        saveSession()
     }
 
     private func handleEngineError(_ error: Error) {
@@ -753,9 +769,9 @@ public final class AppModel: ObservableObject {
     }
 
     private func saveSession() {
-        let session = SessionState(queue: queue.map { $0.url.absoluteString },
-                                   order: order,
-                                   orderPos: orderPos,
+        let session = SessionState(queue: q.tracks.map { $0.url.absoluteString },
+                                   order: q.order,
+                                   orderPos: q.position,
                                    elapsed: currentTime,
                                    shuffle: shuffleEnabled,
                                    repeatMode: repeatMode.rawValue,
@@ -776,24 +792,14 @@ public final class AppModel: ObservableObject {
         // A partial restore would silently reorder the queue; take it whole or not at all.
         guard restored.count == session.queue.count, !restored.isEmpty else { return }
 
-        queue = restored
-        if Self.isPermutation(session.order, count: restored.count),
-           session.orderPos >= 0, session.orderPos < session.order.count {
-            order = session.order
-            orderPos = session.orderPos
-        } else {
-            buildOrder(startingAtQueueIndex: 0)
+        if !q.restore(tracks: restored, order: session.order, position: session.orderPos) {
+            q.load(restored, startingAt: 0, shuffled: shuffleEnabled)
         }
 
-        currentTrack = trackAtOrderPos
         currentTime = max(0, session.elapsed)
         playbackState = .stopped
-        rebuildUpNext()
+        publishQueue()
         pushNowPlaying()
-    }
-
-    private static func isPermutation(_ order: [Int], count: Int) -> Bool {
-        order.count == count && Set(order) == Set(0..<count)
     }
 
     private func persistFolders(_ urls: [URL]) {

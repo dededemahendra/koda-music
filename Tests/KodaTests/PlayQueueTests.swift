@@ -181,6 +181,19 @@ struct PlayQueueTests {
                 "previous must retrace the shuffled order (id 4), not the natural id order (id 2)")
     }
 
+    @Test func seekPositionClampsAtTheBoundariesOfANonEmptyQueue() {
+        var q = PlayQueue()
+        q.load([t(1), t(2), t(3)], startingAt: 1, shuffled: false)
+
+        q.seekPosition(to: -1)
+        #expect(q.position == 0, "seeking below the start clamps to the first position")
+        #expect(q.current?.id == 1)
+
+        q.seekPosition(to: 99)
+        #expect(q.position == 2, "seeking past the end clamps to the last position")
+        #expect(q.current?.id == 3)
+    }
+
     // MARK: - Empty queue
 
     @Test func emptyQueueOperationsAreSafeNoOps() {
