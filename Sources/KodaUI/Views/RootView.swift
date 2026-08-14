@@ -51,6 +51,12 @@ public struct RootView: View {
         .onChange(of: model.currentTrack?.id) { _, _ in
             searchFocused = false
         }
+        // Now Playing is an opaque full-screen overlay (see `shell`'s outer ZStack): it
+        // covers the search field without ever moving focus off it, so the field is left
+        // invisibly holding the keyboard unless something releases it here.
+        .onChange(of: showNowPlaying) { _, opened in
+            if opened { searchFocused = false }
+        }
     }
 
     private var shell: some View {
