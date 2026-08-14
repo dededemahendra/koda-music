@@ -1,0 +1,245 @@
+import Testing
+import Foundation
+@testable import KodaCore
+@testable import KodaLibrary
+
+/// A throwaway database per test. The store's default location is the real library.
+func makeTempStore() throws -> (LibraryStore, URL) {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        .appendingPathComponent("koda-tests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let store = LibraryStore(fileURL: dir.appendingPathComponent("library.sqlite"))
+    try store.open()
+    return (store, dir)
+}
+
+@Suite("Playlist store")
+struct PlaylistStoreTests {
+
+    // MARK: - Playlist CRUD (Task 10's public interface)
+
+    @Test func createRenameAndDelete() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        #expect(try store.playlists().isEmpty)
+
+        let evening = try store.createPlaylist(name: "Evening")
+        #expect(evening.name == "Evening")
+        #expect(evening.position == 0)
+        #expect(evening.trackCount == 0)
+
+        let morning = try store.createPlaylist(name: "Morning")
+        #expect(morning.position == 1)
+        #expect(try store.playlists().map(\.name) == ["Evening", "Morning"])
+
+        try store.renamePlaylist(id: evening.id, to: "Late night")
+        #expect(try store.playlists().map(\.name) == ["Late night", "Morning"])
+
+        try store.deletePlaylist(id: evening.id)
+        #expect(try store.playlists().map(\.name) == ["Morning"])
+    }
+
+    @Test func orderIsWhateverTheSidebarSaysItIs() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        let a = try store.createPlaylist(name: "A")
+        let b = try store.createPlaylist(name: "B")
+        let c = try store.createPlaylist(name: "C")
+
+        try store.setPlaylistOrder([c.id, a.id, b.id])
+        #expect(try store.playlists().map(\.name) == ["C", "A", "B"])
+        #expect(try store.playlists().map(\.position) == [0, 1, 2])
+    }
+
+    @Test func orderSurvivesReopening() throws {
+        let (store, dir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = try store.createPlaylist(name: "A")
+        let b = try store.createPlaylist(name: "B")
+        try store.setPlaylistOrder([b.id, a.id])
+        store.close()
+
+        let reopened = LibraryStore(fileURL: dir.appendingPathComponent("library.sqlite"))
+        try reopened.open()
+        defer { reopened.close() }
+        #expect(try reopened.playlists().map(\.name) == ["B", "A"])
+    }
+
+    @Test func emptyPlaylistReportsZeroTracksAndZeroDuration() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        let list = try store.createPlaylist(name: "Empty")
+        let stored = try #require(try store.playlists().first)
+        #expect(stored.id == list.id)
+        #expect(stored.trackCount == 0)
+        #expect(stored.duration == 0)
+
+        // Deleting an already-empty playlist must not throw.
+        try store.deletePlaylist(id: list.id)
+        #expect(try store.playlists().isEmpty)
+    }
+
+    // MARK: - playlist_items schema (Task 11 owns the public add/remove API; these tests
+    // exercise the table itself through the store's internal write/read/statement plumbing,
+    // because the schema this task ships is load-bearing for six later tasks and a
+    // migration-only smoke test is not enough coverage for it.)
+
+    @Test func deletingAPlaylistTakesItsItemsWithIt() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        let track = try makeTestTrack(store, title: "One", path: "/m/1.flac")
+        let list = try store.createPlaylist(name: "Evening")
+        try insertPlaylistItem(store, playlistID: list.id, trackID: track.id, position: 0)
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [track.id])
+
+        try store.deletePlaylist(id: list.id)
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id).isEmpty)
+    }
+
+    @Test func aPlaylistMayHoldTheSameTrackTwice() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        let track = try makeTestTrack(store, title: "One", path: "/m/1.flac")
+        let list = try store.createPlaylist(name: "Evening")
+        try insertPlaylistItem(store, playlistID: list.id, trackID: track.id, position: 0)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: track.id, position: 1)
+
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [track.id, track.id])
+        let stored = try #require(try store.playlists().first)
+        #expect(stored.trackCount == 2)
+    }
+
+    @Test func itemOrderSurvivesReopening() throws {
+        let (store, dir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let a = try makeTestTrack(store, title: "A", path: "/m/a.flac")
+        let b = try makeTestTrack(store, title: "B", path: "/m/b.flac")
+        let c = try makeTestTrack(store, title: "C", path: "/m/c.flac")
+        let list = try store.createPlaylist(name: "Evening")
+        try insertPlaylistItem(store, playlistID: list.id, trackID: c.id, position: 0)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: a.id, position: 1)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: b.id, position: 2)
+        store.close()
+
+        let reopened = LibraryStore(fileURL: dir.appendingPathComponent("library.sqlite"))
+        try reopened.open()
+        defer { reopened.close() }
+        #expect(try playlistItemTrackIDs(reopened, playlistID: list.id) == [c.id, a.id, b.id])
+    }
+
+    @Test func reorderingItemsChangesTheirPositions() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        let a = try makeTestTrack(store, title: "A", path: "/m/a.flac")
+        let b = try makeTestTrack(store, title: "B", path: "/m/b.flac")
+        let list = try store.createPlaylist(name: "Evening")
+        try insertPlaylistItem(store, playlistID: list.id, trackID: a.id, position: 0)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: b.id, position: 1)
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [a.id, b.id])
+
+        // Swap by rewriting positions directly, the same shape of statement the eventual
+        // drag-and-drop reorder will issue.
+        try store.write { db in
+            let st = try store.statement("""
+                UPDATE playlist_items SET position = ?1 WHERE playlist_id = ?2 AND track_id = ?3
+                """, db)
+            defer { st.reset() }
+            st.bind(1, int: Int64(0)); st.bind(2, int: list.id); st.bind(3, int: b.id)
+            try st.run()
+            st.reset()
+            st.bind(1, int: Int64(1)); st.bind(2, int: list.id); st.bind(3, int: a.id)
+            try st.run()
+        }
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [b.id, a.id])
+    }
+
+    @Test func removingAnItemFromTheMiddleLeavesTheOthersInOrder() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        let a = try makeTestTrack(store, title: "A", path: "/m/a.flac")
+        let b = try makeTestTrack(store, title: "B", path: "/m/b.flac")
+        let c = try makeTestTrack(store, title: "C", path: "/m/c.flac")
+        let list = try store.createPlaylist(name: "Evening")
+        try insertPlaylistItem(store, playlistID: list.id, trackID: a.id, position: 0)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: b.id, position: 1)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: c.id, position: 2)
+
+        try store.write { db in
+            let st = try store.statement(
+                "DELETE FROM playlist_items WHERE playlist_id = ?1 AND track_id = ?2", db)
+            defer { st.reset() }
+            st.bind(1, int: list.id)
+            st.bind(2, int: b.id)
+            try st.run()
+        }
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [a.id, c.id])
+    }
+
+    @Test func deletingATrackTakesItsPlaylistEntryWithIt() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+
+        let a = try makeTestTrack(store, title: "A", path: "/m/a.flac")
+        let b = try makeTestTrack(store, title: "B", path: "/m/b.flac")
+        let list = try store.createPlaylist(name: "Evening")
+        try insertPlaylistItem(store, playlistID: list.id, trackID: a.id, position: 0)
+        try insertPlaylistItem(store, playlistID: list.id, trackID: b.id, position: 1)
+
+        try store.deleteTracks(urls: [a.url])
+        #expect(try playlistItemTrackIDs(store, playlistID: list.id) == [b.id])
+        let stored = try #require(try store.playlists().first)
+        #expect(stored.trackCount == 1)
+    }
+}
+
+// MARK: - Test helpers for the playlist_items schema
+
+/// A minimal real track, because playlist_items has a foreign key to tracks(id).
+func makeTestTrack(_ store: LibraryStore, title: String, path: String) throws -> Track {
+    var meta = RawMetadata()
+    meta.title = title
+    meta.artist = "Test Artist"
+    meta.album = "Test Album"
+    meta.duration = 60
+    meta.sampleRate = 44100
+    meta.codec = .flac
+    return try store.upsert(url: URL(fileURLWithPath: path), metadata: meta, artworkKey: nil,
+                            fileSize: 1, modifiedAt: Date(timeIntervalSince1970: 0), fileID: nil)
+}
+
+/// Inserts one row straight into playlist_items. Task 11 adds the public
+/// `appendToPlaylist`/`setPlaylistItems` API this stands in for.
+func insertPlaylistItem(_ store: LibraryStore, playlistID: Int64, trackID: Int64,
+                        position: Int) throws {
+    try store.write { db in
+        let st = try store.statement("""
+            INSERT INTO playlist_items (playlist_id, track_id, position) VALUES (?1, ?2, ?3)
+            """, db)
+        defer { st.reset() }
+        st.bind(1, int: playlistID)
+        st.bind(2, int: trackID)
+        st.bind(3, int: Int64(position))
+        try st.run()
+    }
+}
+
+/// The raw membership of a playlist, in stored order.
+func playlistItemTrackIDs(_ store: LibraryStore, playlistID: Int64) throws -> [Int64] {
+    try store.read { db in
+        let st = try store.statement(
+            "SELECT track_id FROM playlist_items WHERE playlist_id = ?1 ORDER BY position", db)
+        defer { st.reset() }
+        st.bind(1, int: playlistID)
+        var out: [Int64] = []
+        while try st.step() { out.append(st.int64(0)) }
+        return out
+    }
+}

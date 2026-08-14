@@ -50,7 +50,11 @@ let package = Package(
 
         .testTarget(
             name: "KodaTests",
-            dependencies: ["KodaCore", "KodaMetadata", "KodaLibrary", "KodaAudio", "KodaUI"],
+            // GRDB is here (not just transitively via KodaLibrary) so migration tests can
+            // drive DatabaseQueue directly: simulating "a database created by the previous
+            // schema version" means migrating only partway with the real migrator.
+            dependencies: ["KodaCore", "KodaMetadata", "KodaLibrary", "KodaAudio", "KodaUI",
+                           .product(name: "GRDB", package: "GRDB.swift")],
             swiftSettings: mode
         ),
     ]

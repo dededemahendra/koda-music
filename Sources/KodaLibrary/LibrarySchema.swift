@@ -18,6 +18,10 @@ enum LibrarySchema {
             try db.execute(sql: createIndices)
         }
 
+        migrator.registerMigration("v2_playlists") { db in
+            try db.execute(sql: createPlaylists)
+        }
+
         return migrator
     }
 
@@ -65,6 +69,33 @@ enum LibrarySchema {
     CREATE INDEX ix_tracks_artist        ON tracks(artist_key);
     CREATE INDEX ix_tracks_browse        ON tracks(sort_artist, sort_album, disc_number, track_number, sort_title);
     CREATE INDEX ix_tracks_search        ON tracks(search_text);
+    """
+
+    // Playlists cannot be derived from anything — they are the one piece of state the
+    // user creates — so, unlike Album and Artist, they get real tables.
+    //
+    // ON DELETE CASCADE on track_id is safe because the scanner never deletes a track for
+    // a missing volume: NSCocoaErrorDomain 260 means both "deleted" and "ejected", so the
+    // volume is checked first and the scan aborts. A row only disappears when the file
+    // really did.
+    //
+    // No UNIQUE(playlist_id, track_id): a playlist is allowed to hold the same track twice,
+    // so items are addressed by position, never by track.
+    private static let createPlaylists = """
+    CREATE TABLE playlists (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT    NOT NULL,
+        position   INTEGER NOT NULL,
+        created_at REAL    NOT NULL
+    );
+    CREATE TABLE playlist_items (
+        playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+        track_id    INTEGER NOT NULL REFERENCES tracks(id)    ON DELETE CASCADE,
+        position    INTEGER NOT NULL
+    );
+    CREATE INDEX ix_playlists_order   ON playlists(position);
+    CREATE INDEX ix_playlist_items    ON playlist_items(playlist_id, position);
+    CREATE INDEX ix_playlist_by_track ON playlist_items(track_id);
     """
 
     // MARK: - Column lists

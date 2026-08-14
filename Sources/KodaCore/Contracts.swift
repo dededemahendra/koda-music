@@ -54,6 +54,17 @@ public protocol LibraryStoring: AnyObject {
 
     func deleteTracks(urls: [URL]) throws
     func trackCount() throws -> Int
+
+    // MARK: Playlists
+
+    /// In sidebar order.
+    func playlists() throws -> [Playlist]
+    @discardableResult
+    func createPlaylist(name: String) throws -> Playlist
+    func renamePlaylist(id: Int64, to name: String) throws
+    func deletePlaylist(id: Int64) throws
+    /// Rewrites every playlist's position to match this list, front to back.
+    func setPlaylistOrder(_ ids: [Int64]) throws
 }
 
 public struct FileStamp: Sendable, Equatable {

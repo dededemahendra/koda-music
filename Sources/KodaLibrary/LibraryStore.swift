@@ -349,19 +349,20 @@ public final class LibraryStore: LibraryStoring {
 
     // MARK: - Plumbing
 
-    private func write<T>(_ body: (Database) throws -> T) throws -> T {
+    // internal, not private: PlaylistStore.swift is the other half of this type.
+    func write<T>(_ body: (Database) throws -> T) throws -> T {
         guard let dbQueue else { throw LibraryError.notOpen }
         return try dbQueue.unsafeReentrantWrite(body)
     }
 
-    private func read<T>(_ body: (Database) throws -> T) throws -> T {
+    func read<T>(_ body: (Database) throws -> T) throws -> T {
         guard let dbQueue else { throw LibraryError.notOpen }
         return try dbQueue.unsafeReentrantRead(body)
     }
 
     /// Only ever called from inside a `write`/`read` block, i.e. on GRDB's
     /// serialised connection queue.
-    private func statement(_ sql: String, _ db: Database) throws -> RawStatement {
+    func statement(_ sql: String, _ db: Database) throws -> RawStatement {
         if let cached = statements[sql] {
             cached.reset()
             return cached
