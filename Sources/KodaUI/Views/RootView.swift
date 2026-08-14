@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import KodaCore
 
@@ -16,7 +17,11 @@ public struct RootView: View {
     @FocusState private var searchFocused: Bool
 
     public init() {
-        _nav = StateObject(wrappedValue: Navigator())
+        // Development affordance: NSOpenPanel isn't the only thing that can't be driven
+        // headlessly — nor can the sidebar. KODA_INITIAL_VIEW picks the opening view for
+        // screenshot and other headless runs; unset or unrecognised, it's Home as usual.
+        let initial = Route.parseInitialView(ProcessInfo.processInfo.environment["KODA_INITIAL_VIEW"]) ?? .home
+        _nav = StateObject(wrappedValue: Navigator(initialRoute: initial))
     }
 
     /// Seam for screenshot and preview harnesses that need to drive the route from

@@ -21,6 +21,19 @@ enum Route: Hashable {
         case .album, .artist: return false
         }
     }
+
+    /// Parses `KODA_INITIAL_VIEW`. Recognises exactly "home", "albums", "artists" and
+    /// "tracks"; anything else (including nil, unset) yields nil so the caller falls
+    /// back to the normal Home launch.
+    static func parseInitialView(_ raw: String?) -> Route? {
+        switch raw {
+        case "home": return .home
+        case "albums": return .albums
+        case "artists": return .artists
+        case "tracks": return .tracks
+        default: return nil
+        }
+    }
 }
 
 /// Back/forward history for the content area. Deliberately not a NavigationStack:
@@ -51,6 +64,17 @@ final class Navigator: ObservableObject {
 
     var canGoBack: Bool { !backStack.isEmpty }
     var canGoForward: Bool { !forwardStack.isEmpty }
+
+    /// Development affordance: the sidebar cannot be clicked headlessly, so
+    /// `KODA_INITIAL_VIEW` (read by the caller via `Route.parseInitialView`) picks which
+    /// view the window opens on instead of always Home. Set directly here rather than
+    /// via `go(_:)` so there is no bogus back entry pointing at Home when the app never
+    /// actually showed it. A Navigator is built fresh every launch and nothing about it
+    /// is persisted, so a developer's env var can never leak into a real user's session.
+    init(initialRoute: Route = .home) {
+        route = initialRoute
+        section = initialRoute.isSidebarSection ? initialRoute : .home
+    }
 
     func dismissSearch() { searchDismissals &+= 1 }
 

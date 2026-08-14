@@ -84,4 +84,26 @@ struct NavigatorTests {
         nav.go(.album("a"))
         #expect(nav.section == .playlist(7))
     }
+
+    @Test func parsesRecognisedInitialViewValues() {
+        #expect(Route.parseInitialView("home") == .home)
+        #expect(Route.parseInitialView("albums") == .albums)
+        #expect(Route.parseInitialView("artists") == .artists)
+        #expect(Route.parseInitialView("tracks") == .tracks)
+    }
+
+    @Test func ignoresUnrecognisedInitialViewValues() {
+        #expect(Route.parseInitialView(nil) == nil)
+        #expect(Route.parseInitialView("") == nil)
+        #expect(Route.parseInitialView("Albums") == nil)
+        #expect(Route.parseInitialView("playlist") == nil)
+    }
+
+    @Test func startingOnAnInitialRouteLeavesNoBogusHistory() {
+        let nav = Navigator(initialRoute: .tracks)
+        #expect(nav.route == .tracks)
+        #expect(nav.section == .tracks)
+        #expect(!nav.canGoBack, "the app never showed Home, so there must be nothing to go back to")
+        #expect(!nav.canGoForward)
+    }
 }
