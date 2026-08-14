@@ -107,4 +107,82 @@ extension LibraryStore {
             }
         }
     }
+
+    // MARK: - Membership (Task 11)
+    //
+    // Items are addressed by position, never by track: playlist_items has no
+    // UNIQUE(playlist_id, track_id), so the same track may appear twice. What it also
+    // has no constraint for is the dense 0..n-1 position scheme itself — SQLite checks
+    // uniqueness per statement, so a bulk position shift would transiently collide
+    // with itself if there were one. Every mutator below is the thing upholding that
+    // invariant: appendToPlaylist always continues from MAX(position)+1, and
+    // setPlaylistItems always rewrites 0..n-1 from scratch.
+
+    public func playlistTracks(id: Int64) throws -> [Track] {
+        let sql = """
+        SELECT \(LibrarySchema.trackColumns.replacingOccurrences(of: "id,", with: "t.id,"))
+        FROM playlist_items i
+        JOIN tracks t ON t.id = i.track_id
+        WHERE i.playlist_id = ?1
+        ORDER BY i.position
+        """
+        return try read { db in
+            let st = try self.statement(sql, db)
+            defer { st.reset() }
+            st.bind(1, int: id)
+            var out: [Track] = []
+            while try st.step() { out.append(Self.decodeTrack(st)) }
+            return out
+        }
+    }
+
+    public func appendToPlaylist(id: Int64, trackIDs: [Int64]) throws {
+        guard !trackIDs.isEmpty else { return }
+        let sql = """
+        INSERT INTO playlist_items (playlist_id, track_id, position)
+        VALUES (?1, ?2,
+                (SELECT IFNULL(MAX(position), -1) + 1 FROM playlist_items WHERE playlist_id = ?1))
+        """
+        try write { db in
+            try db.inSavepoint {
+                let st = try self.statement(sql, db)
+                defer { st.reset() }
+                for trackID in trackIDs {
+                    st.reset()
+                    st.bind(1, int: id)
+                    st.bind(2, int: trackID)
+                    try st.run()
+                }
+                return .commit
+            }
+        }
+    }
+
+    public func setPlaylistItems(id: Int64, trackIDs: [Int64]) throws {
+        try write { db in
+            try db.inSavepoint {
+                let clear = try self.statement(
+                    "DELETE FROM playlist_items WHERE playlist_id = ?1", db)
+                clear.reset()
+                clear.bind(1, int: id)
+                try clear.run()
+                clear.reset()
+
+                guard !trackIDs.isEmpty else { return .commit }
+                let insert = try self.statement("""
+                    INSERT INTO playlist_items (playlist_id, track_id, position)
+                    VALUES (?1, ?2, ?3)
+                    """, db)
+                defer { insert.reset() }
+                for (position, trackID) in trackIDs.enumerated() {
+                    insert.reset()
+                    insert.bind(1, int: id)
+                    insert.bind(2, int: trackID)
+                    insert.bind(3, int: Int64(position))
+                    try insert.run()
+                }
+                return .commit
+            }
+        }
+    }
 }

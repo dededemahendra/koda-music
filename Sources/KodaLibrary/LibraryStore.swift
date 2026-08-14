@@ -381,7 +381,8 @@ public final class LibraryStore: LibraryStoring {
 
     // MARK: - Row <-> model
 
-    private static func decodeTrack(_ st: RawStatement) -> Track {
+    // internal, not private: PlaylistStore.swift decodes the same rows.
+    static func decodeTrack(_ st: RawStatement) -> Track {
         Track(
             id: st.int64(0),
             // isDirectory is spelled out on purpose: without it URL(fileURLWithPath:)

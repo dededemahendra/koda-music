@@ -65,6 +65,13 @@ public protocol LibraryStoring: AnyObject {
     func deletePlaylist(id: Int64) throws
     /// Rewrites every playlist's position to match this list, front to back.
     func setPlaylistOrder(_ ids: [Int64]) throws
+
+    /// In playlist order. May contain the same track more than once.
+    func playlistTracks(id: Int64) throws -> [Track]
+    func appendToPlaylist(id: Int64, trackIDs: [Int64]) throws
+    /// Replaces the whole ordered membership. Reorder and remove are both expressed
+    /// this way: the caller computes the list it wants and hands it over.
+    func setPlaylistItems(id: Int64, trackIDs: [Int64]) throws
 }
 
 public struct FileStamp: Sendable, Equatable {

@@ -82,6 +82,130 @@ struct PlaylistStoreTests {
         #expect(try store.playlists().isEmpty)
     }
 
+    // MARK: - Track membership (Task 11's public add/remove API)
+
+    /// Three real rows in `tracks`, because playlist_items has a foreign key to them.
+    private func seedTracks(_ store: LibraryStore) throws -> [Track] {
+        try (1...3).map { n in
+            var meta = RawMetadata()
+            meta.title = "Track \(n)"
+            meta.artist = "Marion Vale"
+            meta.album = "Late Night"
+            meta.duration = Double(n) * 60
+            meta.sampleRate = 44100
+            meta.codec = .flac
+            return try store.upsert(url: URL(fileURLWithPath: "/m/\(n).flac"),
+                                    metadata: meta, artworkKey: nil,
+                                    fileSize: 1, modifiedAt: Date(timeIntervalSince1970: 0),
+                                    fileID: nil)
+        }
+    }
+
+    @Test func appendKeepsTheOrderItWasGiven() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+
+        try store.appendToPlaylist(id: list.id, trackIDs: [tracks[2].id, tracks[0].id])
+        #expect(try store.playlistTracks(id: list.id).map(\.title) == ["Track 3", "Track 1"])
+
+        try store.appendToPlaylist(id: list.id, trackIDs: [tracks[1].id])
+        #expect(try store.playlistTracks(id: list.id).map(\.title)
+                == ["Track 3", "Track 1", "Track 2"])
+    }
+
+    @Test func aPlaylistMayHoldTheSameTrackTwice() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+
+        try store.appendToPlaylist(id: list.id, trackIDs: [tracks[0].id, tracks[0].id])
+        #expect(try store.playlistTracks(id: list.id).count == 2)
+    }
+
+    @Test func setItemsIsHowReorderAndRemovalAreExpressed() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+        try store.appendToPlaylist(id: list.id, trackIDs: tracks.map(\.id))
+
+        try store.setPlaylistItems(id: list.id, trackIDs: [tracks[2].id, tracks[0].id])
+        #expect(try store.playlistTracks(id: list.id).map(\.title) == ["Track 3", "Track 1"])
+
+        try store.setPlaylistItems(id: list.id, trackIDs: [])
+        #expect(try store.playlistTracks(id: list.id).isEmpty)
+    }
+
+    @Test func countAndDurationFollowTheItems() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+        try store.appendToPlaylist(id: list.id, trackIDs: [tracks[0].id, tracks[1].id])
+
+        let stored = try #require(try store.playlists().first)
+        #expect(stored.trackCount == 2)
+        #expect(stored.duration == 180)      // 60 + 120
+    }
+
+    @Test func deletingTheTrackTakesItsPlaylistEntryWithIt() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+        try store.appendToPlaylist(id: list.id, trackIDs: tracks.map(\.id))
+
+        try store.deleteTracks(urls: [tracks[1].url])
+        #expect(try store.playlistTracks(id: list.id).map(\.title) == ["Track 1", "Track 3"])
+    }
+
+    @Test func aFreshPlaylistHasNoTracks() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let list = try store.createPlaylist(name: "Empty")
+        #expect(try store.playlistTracks(id: list.id).isEmpty)
+    }
+
+    // playlist_items has no UNIQUE(playlist_id, position) (see LibrarySchema), so the dense
+    // 0..n-1 scheme is a guarantee the public API itself has to uphold, not the schema.
+    // This drives every mutator through appendToPlaylist and setPlaylistItems — append,
+    // reorder, and a removal that closes the gap it leaves — and checks the raw positions
+    // underneath, the same way itemPositionsStayContiguousAfterInsertReorderAndRemove
+    // checked it through internal plumbing before this API existed.
+    @Test func itemPositionsStayContiguousThroughThePublicAPI() throws {
+        let (store, dir) = try makeTempStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: dir) }
+        let tracks = try seedTracks(store)
+        let list = try store.createPlaylist(name: "Evening")
+
+        try store.appendToPlaylist(id: list.id, trackIDs: tracks.map(\.id))
+        var positions = try playlistItemPositions(store, playlistID: list.id)
+        #expect(positions.sorted() == Array(0..<positions.count))
+        #expect(Set(positions).count == positions.count)
+
+        // Reorder, expressed as setPlaylistItems with the same tracks in a new order.
+        try store.setPlaylistItems(id: list.id, trackIDs: [tracks[2].id, tracks[0].id, tracks[1].id])
+        positions = try playlistItemPositions(store, playlistID: list.id)
+        #expect(positions.sorted() == Array(0..<positions.count))
+        #expect(Set(positions).count == positions.count)
+
+        // Removal from the middle, expressed the same way: hand back the list minus one.
+        try store.setPlaylistItems(id: list.id, trackIDs: [tracks[2].id, tracks[1].id])
+        positions = try playlistItemPositions(store, playlistID: list.id)
+        #expect(positions.sorted() == [0, 1])
+        #expect(Set(positions).count == positions.count)
+        #expect(try store.playlistTracks(id: list.id).map(\.title) == ["Track 3", "Track 2"])
+
+        // A second append after the removal must continue from a clean, contiguous base.
+        try store.appendToPlaylist(id: list.id, trackIDs: [tracks[0].id])
+        positions = try playlistItemPositions(store, playlistID: list.id)
+        #expect(positions.sorted() == [0, 1, 2])
+        #expect(Set(positions).count == positions.count)
+    }
+
     // MARK: - playlist_items schema (Task 11 owns the public add/remove API; these tests
     // exercise the table itself through the store's internal write/read/statement plumbing,
     // because the schema this task ships is load-bearing for six later tasks and a
