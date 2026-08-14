@@ -28,6 +28,10 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var albums: [Album] = []
     @Published public private(set) var artists: [Artist] = []
     @Published public private(set) var tracks: [Track] = []
+    @Published public private(set) var playlists: [Playlist] = []
+    /// Membership, cached per playlist so a detail view can render synchronously.
+    /// Filled on demand and invalidated wholesale whenever a playlist is edited.
+    @Published public private(set) var playlistTracks: [Int64: [Track]] = [:]
 
     @Published public var searchQuery: String = ""
     @Published public private(set) var searchResults: [Track] = []
@@ -314,7 +318,8 @@ public final class AppModel: ObservableObject {
         let snapshot: Result<LibrarySnapshot, Error> = await onLibraryQueue { [store] in
             LibrarySnapshot(albums: try store.albums(),
                             artists: try store.artists(),
-                            tracks: try store.allTracks())
+                            tracks: try store.allTracks(),
+                            playlists: try store.playlists())
         }
 
         switch snapshot {
@@ -324,6 +329,8 @@ public final class AppModel: ObservableObject {
             albums = s.albums
             artists = s.artists
             tracks = s.tracks
+            playlists = s.playlists
+            playlistTracks = [:]
             tracksByURL = Dictionary(s.tracks.map { ($0.url, $0) }, uniquingKeysWith: { _, last in last })
             tracksByAlbum = Dictionary(grouping: s.tracks, by: \.albumKey)
                 .mapValues(Self.sortedForAlbum)
@@ -351,6 +358,93 @@ public final class AppModel: ObservableObject {
             if ta != tb { return ta < tb }
             return kodaSortKey(a.title) < kodaSortKey(b.title)
         }
+    }
+
+    // MARK: - Playlists
+    //
+    // Every one of these writes on the library queue and then reloads the playlist
+    // summaries, because the count and duration the sidebar shows are computed in SQL.
+
+    public func tracks(inPlaylist id: Int64) -> [Track] {
+        playlistTracks[id] ?? []
+    }
+
+    /// Fills `playlistTracks[id]`. Safe to call repeatedly; a detail view calls it in .task.
+    public func loadPlaylistTracks(id: Int64) async {
+        let result: Result<[Track], Error> = await onLibraryQueue { [store] in
+            try store.playlistTracks(id: id)
+        }
+        switch result {
+        case .failure(let error): report(error, doing: "read that playlist")
+        case .success(let found): playlistTracks[id] = found
+        }
+    }
+
+    @discardableResult
+    public func createPlaylist(named name: String) async -> Int64? {
+        let result: Result<Playlist, Error> = await onLibraryQueue { [store] in
+            try store.createPlaylist(name: name)
+        }
+        switch result {
+        case .failure(let error):
+            report(error, doing: "make that playlist")
+            return nil
+        case .success(let made):
+            await refreshPlaylists()
+            return made.id
+        }
+    }
+
+    public func renamePlaylist(id: Int64, to name: String) async {
+        let result: Result<Void, Error> = await onLibraryQueue { [store] in
+            try store.renamePlaylist(id: id, to: name)
+        }
+        if case .failure(let error) = result { report(error, doing: "rename that playlist") }
+        await refreshPlaylists()
+    }
+
+    public func deletePlaylist(id: Int64) async {
+        let result: Result<Void, Error> = await onLibraryQueue { [store] in
+            try store.deletePlaylist(id: id)
+        }
+        if case .failure(let error) = result { report(error, doing: "delete that playlist") }
+        playlistTracks[id] = nil
+        await refreshPlaylists()
+    }
+
+    public func reorderPlaylists(_ ids: [Int64]) async {
+        let result: Result<Void, Error> = await onLibraryQueue { [store] in
+            try store.setPlaylistOrder(ids)
+        }
+        if case .failure(let error) = result { report(error, doing: "reorder your playlists") }
+        await refreshPlaylists()
+    }
+
+    public func addTracks(_ ids: [Int64], toPlaylist playlistID: Int64) async {
+        guard !ids.isEmpty else { return }
+        let result: Result<Void, Error> = await onLibraryQueue { [store] in
+            try store.appendToPlaylist(id: playlistID, trackIDs: ids)
+        }
+        if case .failure(let error) = result { report(error, doing: "add to that playlist") }
+        await loadPlaylistTracks(id: playlistID)
+        await refreshPlaylists()
+    }
+
+    /// The whole ordered membership. Reorder and remove both go through here.
+    public func setPlaylistTracks(_ ids: [Int64], playlist playlistID: Int64) async {
+        let result: Result<Void, Error> = await onLibraryQueue { [store] in
+            try store.setPlaylistItems(id: playlistID, trackIDs: ids)
+        }
+        if case .failure(let error) = result { report(error, doing: "change that playlist") }
+        await loadPlaylistTracks(id: playlistID)
+        await refreshPlaylists()
+    }
+
+    private func refreshPlaylists() async {
+        let result: Result<[Playlist], Error> = await onLibraryQueue { [store] in
+            try store.playlists()
+        }
+        if case .success(let found) = result { playlists = found }
     }
 
     // MARK: - Search
@@ -871,6 +965,7 @@ private struct LibrarySnapshot {
     var albums: [Album]
     var artists: [Artist]
     var tracks: [Track]
+    var playlists: [Playlist]
 }
 
 private struct SessionState: Codable {
