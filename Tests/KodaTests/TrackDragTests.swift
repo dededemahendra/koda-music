@@ -125,4 +125,26 @@ struct TrackDragTests {
         #expect(TrackDrag.decodePlaylist(TrackDrag.encode(playlist: 7)) == 7)
         #expect(TrackDrag.decodePlaylist(TrackDrag.encode(tracks: [7])) == nil)
     }
+
+    @Test func queuePositionPayloadRoundTrips() {
+        #expect(TrackDrag.decodeQueuePosition(TrackDrag.encode(queuePosition: 3)) == 3)
+        #expect(TrackDrag.decodeQueuePosition(TrackDrag.encode(queuePosition: 0)) == 0)
+        #expect(TrackDrag.decodeQueuePosition("koda-queue-position:") == nil)
+        #expect(TrackDrag.decodeQueuePosition("koda-queue-position:x") == nil)
+    }
+
+    // The three payloads are mutually unreadable. A queue row carries a position, and a
+    // position that reached a playlist drop target as if it were a track id would add
+    // whichever tracks happened to have those ids.
+    @Test func noPayloadDecodesAsAnotherKind() {
+        let position = TrackDrag.encode(queuePosition: 2)
+        #expect(TrackDrag.decodeTracks(position) == nil)
+        #expect(TrackDrag.decodePlaylist(position) == nil)
+
+        let tracks = TrackDrag.encode(tracks: [2])
+        #expect(TrackDrag.decodeQueuePosition(tracks) == nil)
+
+        let playlist = TrackDrag.encode(playlist: 2)
+        #expect(TrackDrag.decodeQueuePosition(playlist) == nil)
+    }
 }

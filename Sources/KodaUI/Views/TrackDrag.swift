@@ -11,6 +11,7 @@ import KodaCore
 enum TrackDrag {
     static let trackPrefix = "koda-tracks:"
     static let playlistPrefix = "koda-playlist:"
+    static let queuePositionPrefix = "koda-queue-position:"
 
     static func encode(tracks ids: [Int64]) -> String {
         trackPrefix + ids.map(String.init).joined(separator: ",")
@@ -35,6 +36,21 @@ enum TrackDrag {
     static func decodePlaylist(_ payload: String) -> Int64? {
         guard payload.hasPrefix(playlistPrefix) else { return nil }
         return Int64(payload.dropFirst(playlistPrefix.count))
+    }
+
+    /// A row of the queue drag carries where it sits, not what it is: the same track can
+    /// be in the queue twice and those are two different rows.
+    ///
+    /// Its own prefix rather than reusing the track one, because a position is meaningless
+    /// anywhere else. Sharing the prefix would let a queue row dropped on a playlist add
+    /// whichever tracks happened to have those ids.
+    static func encode(queuePosition index: Int) -> String {
+        queuePositionPrefix + String(index)
+    }
+
+    static func decodeQueuePosition(_ payload: String) -> Int? {
+        guard payload.hasPrefix(queuePositionPrefix) else { return nil }
+        return Int(payload.dropFirst(queuePositionPrefix.count))
     }
 
     /// The whole selection when the dragged row belongs to it, otherwise just that row.
