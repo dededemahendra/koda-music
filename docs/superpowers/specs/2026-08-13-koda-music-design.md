@@ -1,6 +1,6 @@
 # Koda Music — design
 
-**Status:** vertical slice built and running. 2026-08-13.
+**Status:** v1 feature-complete. 2026-08-16.
 
 A local-library music player for macOS with a Tidal-style dark interface. Point it at folders of
 audio files; it scans them, builds a library, and plays them. No accounts, no network, no telemetry.
@@ -194,27 +194,43 @@ sampled from the cover, format badge, up-next list. Everywhere else stays calm.
 
 ## 9. Known gaps
 
-- ~~**MP3 gapless is incomplete.**~~ **Resolved 2026-08-14.** Measured against real encoded files:
-  an MP3 with 89,856 bitstream frames reports `AVAudioFile.length` of 88,200 — CoreAudio has already
-  trimmed the LAME 576 + 1080 padding. Joins measured at 0.0722 samples for MP3 and 0.0886 for AAC,
-  against a 0.0725 WAV/FLAC baseline. So this path already works, and
-  `manualEncoderDelayTrim` must stay **off**: applying our own trim on top would double-trim.
-  What remains is a regression test, not an implementation.
-- **`onError` has no severity.** The engine reports fatal and non-fatal conditions through one
-  channel, and `AppModel` pauses playback on all of them. Not the cause of any observed bug, but the
-  design is wrong and should be split.
-- ~~**Intermittent self-pause.**~~ **Resolved 2026-08-14 — not a bug.** Root cause was the search
-  field silently retaining first responder after ⌘F, combined with a bare-space menu shortcut firing
-  ahead of the responder chain, so a synthesised space toggled playback instead of typing. Evidence:
-  a 4-minute engine harness (946 samples, 0 stalls) and a 5.5-minute zero-input run of the real app
-  (10/10 samples advanced) both showed no freeze. Fixed by an `NSEvent` monitor that yields the space
-  key when an editable field holds focus.
-- **Swift 5 language mode** is set on every target. Strict concurrency was deferred deliberately while
-  eight modules were built in parallel; it should be revisited now the boundaries have settled.
-- **Tests cover `KodaCore` only** (5 tests, passing under swift-testing). The other modules were
-  verified by harnesses in scratch directories, which is evidence but not a regression suite.
-- **The scrubber cannot be dragged.** `KodaLaunchDelegate.swift:43` sets
-  `isMovableByWindowBackground`, so a drag on the transport moves the window instead: a 200 pt
-  scrubber drag moved the window 200 pt and did not seek. Seeking is click-only until fixed.
-- **Playlists are specified but not built.**
-- **No app icon.** `build-app.sh` accepts one via `ICON_SRC`; none exists yet.
+- **`onError` has no severity.** The engine reports fatal and non-fatal conditions through
+  one channel, and `AppModel` pauses playback on all of them. No reproduction has been
+  found, but the design is wrong and should be split.
+- **Swift 5 language mode** is set on every target. Strict concurrency was deferred
+  deliberately while eight modules were built in parallel; it should be revisited now the
+  boundaries have settled.
+- **Test coverage is uneven.** `KodaCore` and the playlist half of `KodaLibrary` have real
+  suites, as do the gapless join and the ReplayGain calculation. `KodaScanner`,
+  `KodaArtwork` and the SwiftUI views are still covered by manual checks only.
+- **Four build warnings.** They arrive from a newer toolchain than the one this was written
+  against (Swift 6.3.3 against 6.1.2): one deliberate `AVSyncMetadata` deprecation, one
+  unsafe-pointer warning in `HAL.array`, and two `Sendable` warnings from `AppModel`'s
+  search closure. None is new code, and none has been touched.
+
+### Closed since 2026-08-13
+
+- **Tests could not run at all.** Command Line Tools ship no XCTest module for macOS, so
+  `swift test` failed to build. The suite is swift-testing now, which Command Line Tools
+  do ship. Note that plain `swift test` still does not work: SwiftPM puts neither
+  `Testing.framework` nor `lib_TestingInterop.dylib` on a search path, so the suite is run
+  through `run-tests.sh`, which supplies both. 102 tests pass.
+- **MP3 gapless is verified.** Against ffmpeg-produced fixtures, an MP3 whose packet table
+  reports a LAME trim of 576 + 1,080 frames around 88,200 valid ones reports
+  `AVAudioFile.length == 88,200` — the trim is already applied — and the reader delivers
+  exactly 88,200. Measured join error **0.0722 samples** for MP3 and **0.0391** for AAC
+  (priming 1,024, remainder 888), against a WAV/FLAC baseline of **0.0725**, which is the
+  phase estimator's own floor on bit-exact data. `manualEncoderDelayTrim` therefore stays
+  off: applying the trim twice would cut 576 real frames off the front of every track.
+- **Playlists are built.** Two tables, `playlists` and `playlist_items`, with duplicates
+  allowed and items addressed by position. Sidebar section, detail page, drag to add,
+  drag to reorder, rename and delete.
+- **The window is no longer draggable by its controls.** `isMovableByWindowBackground` was
+  making AppKit start a window drag on mouseDown before any SwiftUI gesture could
+  recognise: a 200 pt drag on the scrubber moved the window 200 pt and never seeked. Drag
+  is opt-in now, through one region covering the empty title strip.
+- **Album ReplayGain is read and stored** (migration `v3_album_replaygain`), and the
+  settings window offers off/track/album with a preamp and clipping prevention.
+- **An output device picker exists**, speaking in device UIDs rather than `AudioDeviceID`,
+  and falling back to the system output with a banner when a remembered device has gone.
+- **An app icon exists**, drawn by `tools/make-icon.swift`.
