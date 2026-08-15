@@ -66,7 +66,7 @@ public enum AudioEngineError: LocalizedError {
 /// Thread model: every transport operation and every buffer read happens on one serial
 /// queue. `state`, `currentTime` and `duration` are readable from any thread behind a
 /// lock, so a UI timer can poll them without ever blocking on file I/O.
-public final class AudioEngine: AudioPlaying {
+public final class AudioEngine: AudioPlaying, AudioOutputRouting {
 
     // MARK: Configuration
 
@@ -128,12 +128,14 @@ public final class AudioEngine: AudioPlaying {
     private var pinnedDeviceUID: String?
     private var hasExplicitDevice = false
     private var defaultDeviceListener: AudioObjectPropertyListenerBlock?
+    private var deviceListListener: AudioObjectPropertyListenerBlock?
     private var configurationObserver: NSObjectProtocol?
 
     // MARK: Callbacks
 
     public var onTrackFinished: (() -> Void)?
     public var onError: ((Error) -> Void)?
+    public var onOutputDevicesChanged: (() -> Void)?
 
     // MARK: - Init
 
@@ -164,6 +166,7 @@ public final class AudioEngine: AudioPlaying {
         }
 
         installDefaultDeviceListener()
+        installDeviceListListener()
     }
 
     deinit {
@@ -174,6 +177,11 @@ public final class AudioEngine: AudioPlaying {
             var address = HAL.addr(kAudioHardwarePropertyDefaultOutputDevice)
             AudioObjectRemovePropertyListenerBlock(
                 AudioObjectID(kAudioObjectSystemObject), &address, queue, defaultDeviceListener)
+        }
+        if let deviceListListener {
+            var address = HAL.addr(kAudioHardwarePropertyDevices)
+            AudioObjectRemovePropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject), &address, queue, deviceListListener)
         }
         if let ticker {
             ticker.setEventHandler {}
@@ -338,8 +346,12 @@ public final class AudioEngine: AudioPlaying {
     // MARK: - Output devices
 
     /// Every device that can play audio, system default first.
-    public var outputDevices: [(id: AudioDeviceID, name: String, uid: String)] {
-        HAL.outputDevices()
+    public var outputDevices: [AudioOutputDevice] {
+        let systemDefault = HAL.uid(forDeviceID: HAL.defaultOutputDeviceID())
+        return HAL.outputDevices().map {
+            AudioOutputDevice(uid: $0.uid, name: $0.name,
+                              isSystemDefault: $0.uid == systemDefault)
+        }
     }
 
     /// The device the engine has been pinned to, or nil when it follows the system
@@ -575,6 +587,19 @@ public final class AudioEngine: AudioPlaying {
             catch { self.report(error) }
         }
         defaultDeviceListener = block
+        AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, queue, block)
+    }
+
+    /// A picker that enumerated once shows a headset that was unplugged five minutes ago,
+    /// and selecting it throws. Watch the device list so the menu can be rebuilt.
+    private func installDeviceListListener() {
+        var address = HAL.addr(kAudioHardwarePropertyDevices)
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            DispatchQueue.main.async { self.onOutputDevicesChanged?() }
+        }
+        deviceListListener = block
         AudioObjectAddPropertyListenerBlock(
             AudioObjectID(kAudioObjectSystemObject), &address, queue, block)
     }

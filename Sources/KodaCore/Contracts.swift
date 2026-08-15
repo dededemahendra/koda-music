@@ -124,6 +124,52 @@ public protocol AudioPlaying: AnyObject {
     var onError: ((Error) -> Void)? { get set }
 }
 
+// MARK: - Output routing
+
+/// One device that can play audio. Identified by UID, never by `AudioDeviceID`: the id
+/// is a runtime handle that changes between launches and between replugs, so persisting
+/// it would point at a different device or at nothing.
+public struct AudioOutputDevice: Identifiable, Hashable, Sendable {
+    public var uid: String
+    public var name: String
+    public var isSystemDefault: Bool
+    public var id: String { uid }
+
+    public init(uid: String, name: String, isSystemDefault: Bool = false) {
+        self.uid = uid; self.name = name; self.isSystemDefault = isSystemDefault
+    }
+}
+
+public protocol AudioOutputRouting: AnyObject {
+    /// Every device that can play audio, system default first.
+    var outputDevices: [AudioOutputDevice] { get }
+
+    /// The device the engine is pinned to, or nil when it follows the system default.
+    var currentOutputDeviceUID: String? { get }
+
+    /// Pin the output, or pass nil to follow the system default. Costs a short hole in
+    /// playback: the engine has to be restarted. Throws when the device has gone.
+    func selectOutputDevice(uid: String?) throws
+
+    /// Fired on the main queue when devices are added or removed, so a picker that is
+    /// open does not go stale.
+    var onOutputDevicesChanged: (() -> Void)? { get set }
+}
+
+/// What to use, given what the user last chose and what is actually plugged in.
+///
+/// A remembered device that is no longer present falls back to the system default and
+/// reports that it did, so the user is told rather than silently rerouted. An empty
+/// device list is not a lost preference: the machine simply has no outputs right now.
+public func kodaResolveOutputDevice(
+    preferredUID: String?, available: [AudioOutputDevice]
+) -> (uid: String?, lostPreferred: Bool) {
+    guard let preferredUID, !preferredUID.isEmpty else { return (nil, false) }
+    guard !available.isEmpty else { return (nil, false) }
+    if available.contains(where: { $0.uid == preferredUID }) { return (preferredUID, false) }
+    return (nil, true)
+}
+
 // MARK: - System integration
 
 public struct NowPlayingInfo: Sendable, Equatable {
