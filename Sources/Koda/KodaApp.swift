@@ -36,6 +36,13 @@ struct KodaApp: App {
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1280, height: 840)
         .commands { KodaCommands(model: model, menu: menu) }
+
+        // A Settings scene is what puts "Settings…" and ⌘, in the app menu. The same
+        // model instance, so a change here reaches the engine at once.
+        Settings {
+            SettingsView()
+                .environmentObject(model)
+        }
     }
 }
 
