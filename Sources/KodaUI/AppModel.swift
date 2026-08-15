@@ -98,6 +98,7 @@ public final class AppModel: ObservableObject {
 
     private let store: LibraryStoring
     private let audio: AudioPlaying
+    private let routing: AudioOutputRouting
     private let system: SystemIntegration
     private let scanner: LibraryScanner
 
@@ -145,6 +146,7 @@ public final class AppModel: ObservableObject {
         self.store = services.store
         self.artwork = services.artwork
         self.audio = services.audio
+        self.routing = services.routing
         self.system = services.system
         self.scanner = services.scanner
 
@@ -157,6 +159,7 @@ public final class AppModel: ObservableObject {
             self.repeatMode = m
         }
         self.shuffleEnabled = defaults.bool(forKey: Keys.shuffle)
+        self.outputDeviceUID = defaults.string(forKey: Keys.outputDevice)
 
         wireObservers()
     }
@@ -212,6 +215,11 @@ public final class AppModel: ObservableObject {
         }
 
         audio.volume = volume
+
+        routing.onOutputDevicesChanged = { [weak self] in
+            MainActor.assumeIsolated { self?.refreshOutputDevices() }
+        }
+        refreshOutputDevices()
 
         system.activate { [weak self] command in
             Task { @MainActor in self?.handle(command) }
@@ -472,6 +480,71 @@ public final class AppModel: ObservableObject {
             try store.playlists()
         }
         if case .success(let found) = result { playlists = found }
+    }
+
+    // MARK: - Output device
+
+    @Published public private(set) var outputDevices: [AudioOutputDevice] = []
+    /// nil means "follow the system default".
+    @Published public private(set) var outputDeviceUID: String?
+
+    public var currentOutputDeviceName: String {
+        guard let outputDeviceUID,
+              let device = outputDevices.first(where: { $0.uid == outputDeviceUID })
+        else { return "System output" }
+        return device.name
+    }
+
+    /// Called once from bootstrap, and again whenever CoreAudio says the device list moved.
+    private func refreshOutputDevices() {
+        outputDevices = routing.outputDevices
+
+        let resolved = kodaResolveOutputDevice(preferredUID: outputDeviceUID,
+                                               available: outputDevices)
+        if resolved.lostPreferred {
+            // Say it rather than silently rerouting: the user chose that interface.
+            lastError = "\u{201C}\(rememberedDeviceName)\u{201D} is no longer available, "
+                      + "so Koda is using the system output."
+            outputDeviceUID = nil
+            defaults.removeObject(forKey: Keys.outputDevice)
+        }
+        applyOutputDevice(resolved.uid, announcing: false)
+    }
+
+    /// The name last seen for the remembered device, so the message above can use it.
+    private var rememberedDeviceName: String {
+        defaults.string(forKey: Keys.outputDeviceName) ?? "That output device"
+    }
+
+    public func selectOutputDevice(uid: String?) {
+        outputDeviceUID = uid
+        if let uid {
+            defaults.set(uid, forKey: Keys.outputDevice)
+            if let name = outputDevices.first(where: { $0.uid == uid })?.name {
+                defaults.set(name, forKey: Keys.outputDeviceName)
+            }
+        } else {
+            defaults.removeObject(forKey: Keys.outputDevice)
+            defaults.removeObject(forKey: Keys.outputDeviceName)
+        }
+        applyOutputDevice(uid, announcing: true)
+    }
+
+    private func applyOutputDevice(_ uid: String?, announcing: Bool) {
+        do {
+            try routing.selectOutputDevice(uid: uid)
+        } catch {
+            // -10875 arrives here as AudioEngineError.engineStartFailed and already carries
+            // the sentence about another app holding the device.
+            if announcing || outputDeviceUID != nil {
+                report(error, doing: "use that audio output")
+            }
+            if uid != nil {
+                outputDeviceUID = nil
+                defaults.removeObject(forKey: Keys.outputDevice)
+                try? routing.selectOutputDevice(uid: nil)
+            }
+        }
     }
 
     // MARK: - Search
@@ -1011,6 +1084,8 @@ private enum Keys {
     static let volume = "koda.volume"
     static let repeatMode = "koda.repeatMode"
     static let shuffle = "koda.shuffle"
+    static let outputDevice = "koda.outputDeviceUID"
+    static let outputDeviceName = "koda.outputDeviceName"
 }
 
 // MARK: - Wiring
@@ -1022,6 +1097,7 @@ struct KodaServices {
     let store: LibraryStoring
     let artwork: ArtworkCaching
     let audio: AudioPlaying
+    let routing: AudioOutputRouting
     let system: SystemIntegration
     let scanner: LibraryScanner
 
@@ -1032,9 +1108,13 @@ struct KodaServices {
         let scanner = LibraryScanner(store: store,
                                      metadata: MetadataReader(),
                                      artwork: artwork)
+        // One engine, held through two protocols: transport and routing are separate
+        // concerns and no view should ever see the whole engine.
+        let engine = AudioEngine()
         return KodaServices(store: store,
                             artwork: artwork,
-                            audio: AudioEngine(),
+                            audio: engine,
+                            routing: engine,
                             system: SystemIntegration(),
                             scanner: scanner)
     }

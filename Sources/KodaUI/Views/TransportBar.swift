@@ -169,6 +169,7 @@ struct TransportBar: View {
 
     private var outputs: some View {
         HStack(spacing: 12) {
+            OutputDeviceMenu()
             IconButton(symbol: "list.bullet", size: 12,
                        active: showQueue, help: "Queue") {
                 showQueue.toggle()
@@ -181,7 +182,7 @@ struct TransportBar: View {
                 VolumeControl(value: volume)
             }
         }
-        .frame(width: 220, alignment: .trailing)
+        .frame(width: 250, alignment: .trailing)
         .padding(.trailing, 22)
     }
 
