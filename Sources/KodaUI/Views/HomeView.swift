@@ -53,7 +53,7 @@ struct HomeView: View {
 
                                 LazyVStack(spacing: 0) {
                                     ForEach(model.artists.prefix(Self.artistPreview)) { artist in
-                                        ArtistRow(artist: artist) { nav.go(.artist(artist.id)) }
+                                        ArtistRowWithMenu(artist: artist) { nav.go(.artist(artist.id)) }
                                     }
                                 }
                             }

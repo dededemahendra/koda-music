@@ -63,6 +63,9 @@ struct AlbumGridContent: View {
                 } play: {
                     model.playAlbum(album)
                 }
+                .contextMenu {
+                    TrackContextMenu(tracks: model.tracks(inAlbum: album.id))
+                }
             }
         }
         .padding(.horizontal, Theme.gutter)
@@ -87,6 +90,9 @@ struct AlbumStrip: View {
                         nav.go(.album(album.id))
                     } play: {
                         model.playAlbum(album)
+                    }
+                    .contextMenu {
+                        TrackContextMenu(tracks: model.tracks(inAlbum: album.id))
                     }
                 }
             }

@@ -20,13 +20,30 @@ struct ArtistListView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(model.artists) { artist in
-                            ArtistRow(artist: artist) { nav.go(.artist(artist.id)) }
+                            ArtistRowWithMenu(artist: artist) { nav.go(.artist(artist.id)) }
                         }
                     }
                     .padding(.bottom, 20)
                 }
             }
         }
+    }
+}
+
+/// An artist row with the standard track commands attached. Used wherever artists are
+/// listed, so the menu does not have to be repeated at each call site.
+struct ArtistRowWithMenu: View {
+    @EnvironmentObject private var model: AppModel
+    let artist: Artist
+    let open: () -> Void
+
+    private var tracks: [Track] {
+        model.tracks.filter { $0.albumArtist == artist.name || $0.artist == artist.name }
+    }
+
+    var body: some View {
+        ArtistRow(artist: artist, open: open)
+            .contextMenu { TrackContextMenu(tracks: tracks) }
     }
 }
 

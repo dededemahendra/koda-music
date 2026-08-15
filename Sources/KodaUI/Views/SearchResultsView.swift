@@ -61,7 +61,7 @@ struct SearchResultsView: View {
                                     .padding(.top, albums.isEmpty ? 0 : Theme.sectionGap)
                                 LazyVStack(spacing: 0) {
                                     ForEach(artists.prefix(6)) { artist in
-                                        ArtistRow(artist: artist) { nav.go(.artist(artist.id)) }
+                                        ArtistRowWithMenu(artist: artist) { nav.go(.artist(artist.id)) }
                                     }
                                 }
                             }
