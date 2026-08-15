@@ -71,6 +71,7 @@ public final class AppModel: ObservableObject {
     @Published public var volume: Float = 1.0
     @Published public private(set) var repeatMode: RepeatMode = .off
     @Published public private(set) var shuffleEnabled: Bool = false
+    @Published public var audioSettings = AudioSettings()
     @Published public private(set) var queue: [Track] = []
     @Published public private(set) var upNext: [Track] = []
 
@@ -160,6 +161,10 @@ public final class AppModel: ObservableObject {
         }
         self.shuffleEnabled = defaults.bool(forKey: Keys.shuffle)
         self.outputDeviceUID = defaults.string(forKey: Keys.outputDevice)
+        if let data = defaults.data(forKey: Keys.audioSettings),
+           let restored = try? JSONDecoder().decode(AudioSettings.self, from: data) {
+            self.audioSettings = restored
+        }
 
         wireObservers()
     }
@@ -179,6 +184,22 @@ public final class AppModel: ObservableObject {
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
             .sink { [weak self] v in
                 MainActor.assumeIsolated { self?.defaults.set(v, forKey: Keys.volume) }
+            }
+            .store(in: &cancellables)
+
+        // Debounced for the same reason as the volume: the preamp is a slider, and a
+        // drag would otherwise re-cut the playing track on every frame.
+        $audioSettings
+            .removeDuplicates()
+            .debounce(for: .milliseconds(250), scheduler: DispatchQueue.main)
+            .sink { [weak self] settings in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if let data = try? JSONEncoder().encode(settings) {
+                        self.defaults.set(data, forKey: Keys.audioSettings)
+                    }
+                    self.applyAudioSettings()
+                }
             }
             .store(in: &cancellables)
 
@@ -702,7 +723,32 @@ public final class AppModel: ObservableObject {
 
     /// The gain handed to the engine for a track. Task 24 replaces this with the
     /// ReplayGain settings calculation.
-    private func playbackGainDB(for track: Track) -> Double? { track.replayGainTrackGain }
+    /// The gain handed to the engine for a track, under the current settings.
+    private func playbackGainDB(for track: Track) -> Double? {
+        kodaPlaybackGainDB(settings: audioSettings,
+                           trackGain: track.replayGainTrackGain,
+                           trackPeak: track.replayGainTrackPeak,
+                           albumGain: track.replayGainAlbumGain,
+                           albumPeak: track.replayGainAlbumPeak)
+    }
+
+    /// Take a settings change into the audio that is already playing.
+    ///
+    /// ReplayGain is multiplied into the PCM as it is converted, not applied with the
+    /// node's volume, so a change only reaches audio that has not been read yet. The
+    /// current track is re-cut at its position and the next one is re-handed to the
+    /// engine, otherwise the new gain would not arrive until two tracks later.
+    public func applyAudioSettings() {
+        guard currentTrack != nil, playbackState != .stopped else {
+            updateNextUp()
+            return
+        }
+        // Re-cutting always starts the audio, so a paused player is paused again
+        // rather than being resumed by a settings change.
+        let wasPaused = playbackState == .paused
+        startCurrent(at: currentTime)
+        if wasPaused { togglePlayPause() }
+    }
 
     private func startCurrent(at seconds: Double = 0) {
         guard let track = q.current else {
@@ -1084,6 +1130,7 @@ private enum Keys {
     static let volume = "koda.volume"
     static let repeatMode = "koda.repeatMode"
     static let shuffle = "koda.shuffle"
+    static let audioSettings = "koda.audioSettings"
     static let outputDevice = "koda.outputDeviceUID"
     static let outputDeviceName = "koda.outputDeviceName"
 }
