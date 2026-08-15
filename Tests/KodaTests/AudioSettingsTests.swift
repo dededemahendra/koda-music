@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 @testable import KodaCore
 
 @Suite("Output devices")
@@ -36,5 +37,95 @@ struct OutputDeviceTests {
         #expect(resolved.uid == nil)
         #expect(!resolved.lostPreferred,
                 "no devices at all is a machine state, not a lost preference")
+    }
+}
+
+@Suite("ReplayGain")
+struct ReplayGainTests {
+
+    private func settings(_ mode: ReplayGainMode, preamp: Double = 0,
+                          clip: Bool = false) -> AudioSettings {
+        var s = AudioSettings()
+        s.replayGainMode = mode
+        s.preampDB = preamp
+        s.preventClipping = clip
+        return s
+    }
+
+    @Test func offMeansUnityEvenWhenTheFileIsTagged() {
+        let gain = kodaPlaybackGainDB(settings: settings(.off, preamp: 6),
+                                      trackGain: -6.42, trackPeak: 0.988,
+                                      albumGain: -7.31, albumPeak: 1.004)
+        #expect(gain == nil, "with ReplayGain off, the preamp must not apply either")
+    }
+
+    @Test func trackModeUsesTheTrackTag() {
+        let gain = kodaPlaybackGainDB(settings: settings(.track),
+                                      trackGain: -6.42, trackPeak: 0.988,
+                                      albumGain: -7.31, albumPeak: 1.004)
+        #expect(gain == -6.42)
+    }
+
+    @Test func albumModeUsesTheAlbumTag() {
+        let gain = kodaPlaybackGainDB(settings: settings(.album),
+                                      trackGain: -6.42, trackPeak: 0.988,
+                                      albumGain: -7.31, albumPeak: 1.004)
+        #expect(gain == -7.31)
+    }
+
+    @Test func albumModeFallsBackToTheTrackTagWhenTheFileHasNoAlbumGain() {
+        let gain = kodaPlaybackGainDB(settings: settings(.album),
+                                      trackGain: -6.42, trackPeak: 0.988,
+                                      albumGain: nil, albumPeak: nil)
+        #expect(gain == -6.42)
+    }
+
+    @Test func anUntaggedFilePlaysAtUnity() {
+        let gain = kodaPlaybackGainDB(settings: settings(.track, preamp: 6),
+                                      trackGain: nil, trackPeak: nil,
+                                      albumGain: nil, albumPeak: nil)
+        #expect(gain == nil, "no tag is not the same as a gain of zero plus preamp")
+    }
+
+    @Test func preampAddsToTheTag() throws {
+        let gain = try #require(kodaPlaybackGainDB(settings: settings(.track, preamp: 3),
+                                                   trackGain: -6.42, trackPeak: nil,
+                                                   albumGain: nil, albumPeak: nil))
+        #expect(abs(gain - (-3.42)) < 1e-9)
+    }
+
+    @Test func clippingPreventionCapsAtThePeak() throws {
+        // peak 0.988 leaves 20*log10(1/0.988) = 0.10487 dB of headroom.
+        let gain = try #require(kodaPlaybackGainDB(settings: settings(.track, preamp: 12,
+                                                                      clip: true),
+                                                    trackGain: 0, trackPeak: 0.988,
+                                                    albumGain: nil, albumPeak: nil))
+        #expect(abs(gain - 0.10487) < 1e-4)
+    }
+
+    @Test func clippingPreventionNeverRaisesAQuietTrack() throws {
+        // A peak well under 1.0 leaves headroom; the cap must not push the gain up to it.
+        let gain = try #require(kodaPlaybackGainDB(settings: settings(.track, clip: true),
+                                                    trackGain: -6.42, trackPeak: 0.5,
+                                                    albumGain: nil, albumPeak: nil))
+        #expect(gain == -6.42)
+    }
+
+    @Test func albumModeClipsAgainstTheAlbumPeak() throws {
+        let gain = try #require(kodaPlaybackGainDB(settings: settings(.album, preamp: 6,
+                                                                      clip: true),
+                                                    trackGain: -6.42, trackPeak: 0.5,
+                                                    albumGain: 0, albumPeak: 1.004))
+        #expect(gain < 0, "an album that already exceeds full scale must be pulled down")
+    }
+
+    @Test func settingsRoundTripThroughJSON() throws {
+        var s = AudioSettings()
+        s.replayGainMode = .album
+        s.preampDB = -3
+        s.preventClipping = true
+        s.followTrackSampleRate = true
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(AudioSettings.self, from: data) == s)
     }
 }
