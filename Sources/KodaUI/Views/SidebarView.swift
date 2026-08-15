@@ -1,14 +1,5 @@
 import SwiftUI
 
-/// A user playlist as the sidebar needs it. Playlists are not part of this slice;
-/// the section renders only when this list has content, so the design is ready
-/// without showing an empty heading.
-struct SidebarPlaylist: Identifiable, Hashable {
-    let id: Int64
-    let name: String
-    let trackCount: Int
-}
-
 /// Fixed-width navigation column.
 ///
 /// Hand-rolled rather than a NavigationSplitView: the split view injects its own
@@ -18,8 +9,6 @@ struct SidebarPlaylist: Identifiable, Hashable {
 struct SidebarView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var nav: Navigator
-
-    var playlists: [SidebarPlaylist] = []
 
     private let items: [(route: Route, title: String, icon: String)] = [
         (.home, "Home", "house.fill"),
@@ -72,23 +61,7 @@ struct SidebarView: View {
                 }
             }
 
-            if !playlists.isEmpty {
-                Text("PLAYLISTS")
-                    .font(.kodaLabel)
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.horizontal, 16)
-                    .padding(.top, Theme.gapWide)
-                    .padding(.bottom, Theme.gapTight)
-
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(playlists) { playlist in
-                            PlaylistRow(playlist: playlist)
-                        }
-                    }
-                }
-                .scrollIndicators(.never)
-            }
+            PlaylistSidebarSection()
 
             Spacer(minLength: Theme.gapWide)
 
@@ -132,30 +105,6 @@ struct SidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hover = $0 }
-    }
-}
-
-struct PlaylistRow: View {
-    let playlist: SidebarPlaylist
-    @State private var hover = false
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(playlist.name).font(.kodaBody).lineLimit(1)
-            Spacer(minLength: 0)
-            if playlist.trackCount > 0 {
-                Text("\(playlist.trackCount)")
-                    .font(.kodaNumericSmall)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-        }
-        .foregroundStyle(hover ? Theme.textPrimary : Theme.textSecondary)
-        .padding(.horizontal, 16)
-        .frame(height: 26)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { if hover { Rectangle().fill(Theme.rowHover) } }
-        .contentShape(Rectangle())
         .onHover { hover = $0 }
     }
 }
