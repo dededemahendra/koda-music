@@ -79,10 +79,15 @@ public final class AudioEngine: AudioPlaying, AudioOutputRouting {
 
     /// Skip encoder delay and padding in the reader rather than trusting `AVAudioFile`.
     ///
-    /// Off by default, and it should stay off: measured on this machine, `AVAudioFile`
-    /// already applies the LAME/`iTunSMPB` trim, so a second application would cut real
-    /// audio off both ends of every MP3 and AAC track. Set it before `load` if you meet
-    /// a file whose gapless tags CoreAudio does not honour.
+    /// Off, and verified that it should stay off. Measured against ffmpeg-produced
+    /// fixtures (Tests/KodaTests/GaplessJoinTests.swift): an MP3 whose packet table
+    /// reports a LAME trim of 576 + 1,080 frames around 88,200 valid ones reports
+    /// `AVAudioFile.length == 88,200`, i.e. the trim is already applied, and the AAC
+    /// equivalent (1,024 + 888) the same. A second application would cut real audio off
+    /// both ends of every track. The resulting joins measure 0.0722 samples (MP3) and
+    /// 0.0391 (AAC) against a 0.0725 WAV/FLAC baseline, which is the phase estimator's
+    /// own floor. Set this before `load` only if you meet a file whose gapless tags
+    /// CoreAudio does not honour.
     public var manualEncoderDelayTrim = false
 
     // MARK: Graph
