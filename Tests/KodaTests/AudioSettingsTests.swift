@@ -1,6 +1,8 @@
 import Testing
 import Foundation
+import CoreAudio
 @testable import KodaCore
+@testable import KodaAudio
 
 @Suite("Output devices")
 struct OutputDeviceTests {
@@ -127,5 +129,40 @@ struct ReplayGainTests {
         s.followTrackSampleRate = true
         let data = try JSONEncoder().encode(s)
         #expect(try JSONDecoder().decode(AudioSettings.self, from: data) == s)
+    }
+}
+
+@Suite("Device sample rates")
+struct DeviceRateTests {
+
+    /// What a typical interface reports: a set of discrete rates, each as a degenerate
+    /// range whose minimum equals its maximum.
+    private let discrete = [
+        AudioValueRange(mMinimum: 44100, mMaximum: 44100),
+        AudioValueRange(mMinimum: 48000, mMaximum: 48000),
+        AudioValueRange(mMinimum: 96000, mMaximum: 96000)
+    ]
+
+    @Test func aDiscreteRateIsSupported() {
+        #expect(HAL.rateSupported(48000, in: discrete))
+        #expect(HAL.rateSupported(96000, in: discrete))
+    }
+
+    @Test func aRateTheDeviceDoesNotOfferIsNot() {
+        #expect(!HAL.rateSupported(88200, in: discrete))
+        #expect(!HAL.rateSupported(192000, in: discrete))
+    }
+
+    @Test func aContinuousRangeCoversEverythingInside() {
+        let continuous = [AudioValueRange(mMinimum: 8000, mMaximum: 192000)]
+        #expect(HAL.rateSupported(44100, in: continuous))
+        #expect(!HAL.rateSupported(384000, in: continuous))
+    }
+
+    @Test func floatingPointSlopDoesNotLoseARate() {
+        // Devices report 44100.000000001 often enough that an == test drops 44.1 kHz.
+        let sloppy = [AudioValueRange(mMinimum: 44100.000000001,
+                                      mMaximum: 44100.000000001)]
+        #expect(HAL.rateSupported(44100, in: sloppy))
     }
 }

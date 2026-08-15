@@ -154,6 +154,10 @@ public protocol AudioOutputRouting: AnyObject {
     /// Fired on the main queue when devices are added or removed, so a picker that is
     /// open does not go stale.
     var onOutputDevicesChanged: (() -> Void)? { get set }
+
+    /// Retune the output device to each track's own rate and rebuild the graph to match.
+    /// Costs a brief gap per track: changing a device's nominal rate stops the engine.
+    var followTrackSampleRate: Bool { get set }
 }
 
 /// What to use, given what the user last chose and what is actually plugged in.

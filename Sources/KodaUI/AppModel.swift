@@ -739,6 +739,7 @@ public final class AppModel: ObservableObject {
     /// current track is re-cut at its position and the next one is re-handed to the
     /// engine, otherwise the new gain would not arrive until two tracks later.
     public func applyAudioSettings() {
+        routing.followTrackSampleRate = audioSettings.followTrackSampleRate
         guard currentTrack != nil, playbackState != .stopped else {
             updateNextUp()
             return

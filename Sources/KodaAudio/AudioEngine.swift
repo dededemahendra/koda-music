@@ -89,8 +89,9 @@ public final class AudioEngine: AudioPlaying, AudioOutputRouting {
 
     let engine = AVAudioEngine()
     let player = AVAudioPlayerNode()
-    /// PINNED. Never changes, whatever the output device does.
-    let renderFormat: AVAudioFormat
+    /// Normally pinned for the life of the engine. Only `followTrackSampleRate` moves it,
+    /// and only between tracks, at the cost of a restart.
+    private(set) var renderFormat: AVAudioFormat
 
     private var chunkFrames: AVAudioFrameCount {
         AVAudioFrameCount(chunkDuration * renderFormat.sampleRate)
@@ -108,7 +109,7 @@ public final class AudioEngine: AudioPlaying, AudioOutputRouting {
 
     // MARK: State behind `lock`
 
-    private let timeline: SegmentTimeline
+    private var timeline: SegmentTimeline
     private var playbackState: PlaybackState = .stopped
     private var currentTrackID = 0
     private var locatedTrackID = 0
@@ -136,6 +137,15 @@ public final class AudioEngine: AudioPlaying, AudioOutputRouting {
     public var onTrackFinished: (() -> Void)?
     public var onError: ((Error) -> Void)?
     public var onOutputDevicesChanged: (() -> Void)?
+
+    /// Off by default and it should normally stay off: the fixed graph resamples at a
+    /// measured 146.9 dB SNR, which is inaudible, and following the file's rate costs a
+    /// gap at every track whose rate differs.
+    public var followTrackSampleRate: Bool {
+        get { queue.sync { followsTrackRate } }
+        set { queue.sync { followsTrackRate = newValue } }
+    }
+    private var followsTrackRate = false
 
     // MARK: - Init
 
@@ -231,6 +241,9 @@ public final class AudioEngine: AudioPlaying, AudioOutputRouting {
 
     public func load(url: URL, gainDB: Double?) throws {
         try queue.sync {
+            // Before startEngine: retuning the device stops the engine, so this has to
+            // happen while it is already stopped rather than knocking it over afterwards.
+            if followsTrackRate { matchDeviceRate(toFileAt: url) }
             try startEngine()
             player.stop()
             resetTimeline()
@@ -602,6 +615,69 @@ public final class AudioEngine: AudioPlaying, AudioOutputRouting {
         deviceListListener = block
         AudioObjectAddPropertyListenerBlock(
             AudioObjectID(kAudioObjectSystemObject), &address, queue, block)
+    }
+
+    // MARK: - Following the track's rate
+
+    /// Point the device's clock at the file's own rate, and take the graph with it.
+    ///
+    /// Retuning the device alone would leave the render format where it was and have the
+    /// AUHAL convert straight back down, which looks like the feature and is not it.
+    private func matchDeviceRate(toFileAt url: URL) {
+        guard let file = try? AVAudioFile(forReading: url) else { return }
+        let rate = file.processingFormat.sampleRate
+        guard rate >= 8_000 else { return }
+
+        let device = currentDeviceID()
+        guard device != 0,
+              HAL.rateSupported(rate, in: HAL.availableNominalRates(device)) else { return }
+
+        if abs(HAL.nominalSampleRate(device) - rate) > 0.5 {
+            // This stops the engine. The configuration-change notification arrives about
+            // 200 ms later; by then isRunning is already false, so nothing waits for it.
+            HAL.setNominalSampleRate(device, rate)
+        }
+        rebuildGraph(atRate: rate)
+    }
+
+    // NOTE for whoever changes the graph later: this method and `init` are the only two
+    // places that call `engine.connect`. If a node is ever inserted into the chain, it
+    // has to be inserted in BOTH, or it silently drops out of the signal path the first
+    // time a track at a different rate plays.
+    private func rebuildGraph(atRate rate: Double) {
+        guard abs(renderFormat.sampleRate - rate) > 0.5,
+              let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)
+        else { return }
+
+        player.stop()
+        engine.stop()
+        engine.disconnectNodeOutput(player)
+        engine.disconnectNodeOutput(engine.mainMixerNode)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: format)
+        engine.prepare()
+        renderFormat = format
+
+        lock.lock()
+        // Frames are rate-relative, so the whole scheduling table is meaningless now.
+        timeline = SegmentTimeline(rate: format.sampleRate)
+        lastPlayerFrame = 0
+        lock.unlock()
+
+        feedingNext = false
+        needsRebuild = true
+        current?.invalidateReader()
+        next?.invalidateReader()
+    }
+
+    /// The device the output unit is actually on, or the system default.
+    private func currentDeviceID() -> AudioDeviceID {
+        guard let unit = engine.outputNode.audioUnit else { return HAL.defaultOutputDeviceID() }
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                          kAudioUnitScope_Global, 0, &device, &size)
+        return (status == noErr && device != 0) ? device : HAL.defaultOutputDeviceID()
     }
 
     // MARK: - Queue rebuilding

@@ -81,6 +81,30 @@ enum HAL {
         value(device, addr(kAudioDevicePropertyNominalSampleRate), Double(0)) ?? 0
     }
 
+    static func availableNominalRates(_ device: AudioDeviceID) -> [AudioValueRange] {
+        array(device,
+              addr(kAudioDevicePropertyAvailableNominalSampleRates,
+                   kAudioDevicePropertyScopeOutput),
+              AudioValueRange(mMinimum: 0, mMaximum: 0))
+    }
+
+    /// Devices report both discrete rates (min == max) and continuous ranges, and they
+    /// report them with floating-point slop — 44100.000000001 is common enough that an
+    /// equality test silently drops 44.1 kHz.
+    static func rateSupported(_ rate: Double, in ranges: [AudioValueRange]) -> Bool {
+        let tolerance = 0.5
+        return ranges.contains { rate >= $0.mMinimum - tolerance && rate <= $0.mMaximum + tolerance }
+    }
+
+    @discardableResult
+    static func setNominalSampleRate(_ device: AudioDeviceID, _ rate: Double) -> Bool {
+        var address = addr(kAudioDevicePropertyNominalSampleRate)
+        var value = rate
+        let status = AudioObjectSetPropertyData(
+            device, &address, 0, nil, UInt32(MemoryLayout<Double>.size), &value)
+        return status == noErr
+    }
+
     /// Every device that can play audio, in HAL order, with the system default first.
     static func outputDevices() -> [(id: AudioDeviceID, name: String, uid: String)] {
         let fallback = defaultOutputDeviceID()
