@@ -138,8 +138,12 @@ public struct RootView: View {
                 } else {
                     missing("This artist is no longer in your library.")
                 }
-            case .playlist:
-                missing("Playlists aren't available yet.")
+            case .playlist(let id):
+                if let playlist = model.playlists.first(where: { $0.id == id }) {
+                    PlaylistDetailView(playlist: playlist)
+                } else {
+                    missing("This playlist is no longer in your library.")
+                }
             }
         }
     }
