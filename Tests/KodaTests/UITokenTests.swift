@@ -40,14 +40,22 @@ struct UITokenTests {
     }
 
     @Test func upNextFadeCoversOneRowAtAnyVisibleCount() {
+        // The expected values are bound to typed CGFloat constants rather than written
+        // inline. An unannotated literal expression inside #expect is evaluated at more
+        // than Double precision, so `computed == 1 - 1.0 / 7.0` fails against a value
+        // that is bit-identical to it. Naming the constant pins it to CGFloat.
+        let sevenRows: CGFloat = 1 - 1.0 / 7.0
+        let threeRows: CGFloat = 1 - 1.0 / 3.0
+        let twoRows: CGFloat = 0.5
+
         // Seven visible rows: the fade starts one row's worth (1/7) from the bottom,
         // not a fixed 0.86 that only happens to approximate that at this row count.
-        #expect(UpNextList.fadeStart(visibleRows: 7, fadeRows: 1) == 1 - 1.0 / 7.0)
+        #expect(UpNextList.fadeStart(visibleRows: 7, fadeRows: 1) == sevenRows)
         // Three visible rows: a fixed 0.86 would fade only a sliver of the last row.
         // Deriving it from visibleRows keeps it covering the whole trailing row.
-        #expect(UpNextList.fadeStart(visibleRows: 3, fadeRows: 1) == 1 - 1.0 / 3.0)
+        #expect(UpNextList.fadeStart(visibleRows: 3, fadeRows: 1) == threeRows)
         // Two visible rows, the narrowest ordinary case.
-        #expect(UpNextList.fadeStart(visibleRows: 2, fadeRows: 1) == 0.5)
+        #expect(UpNextList.fadeStart(visibleRows: 2, fadeRows: 1) == twoRows)
     }
 
     @Test func upNextRoundsDownAtSingleRowBoundary() {
