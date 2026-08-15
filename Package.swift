@@ -55,6 +55,10 @@ let package = Package(
             // schema version" means migrating only partway with the real migrator.
             dependencies: ["KodaCore", "KodaMetadata", "KodaLibrary", "KodaAudio", "KodaUI",
                            .product(name: "GRDB", package: "GRDB.swift")],
+            // Read with #filePath rather than Bundle.module, so they are excluded from the
+            // build rather than declared as resources. Without this SwiftPM warns about
+            // eight unhandled files and the build is no longer warning-free.
+            exclude: ["Fixtures/gapless"],
             swiftSettings: mode
         ),
     ]
