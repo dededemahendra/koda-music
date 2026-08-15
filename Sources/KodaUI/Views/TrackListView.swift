@@ -151,12 +151,10 @@ struct TrackRows: View {
                     play: { model.play(track, in: tracks) }
                 )
                 .draggable(TrackDrag.payload(for: track.id, selection: model.selection))
-                // TODO(Task 18): TrackContextMenu does not exist yet. Restore this
-                // modifier when that view lands.
-                // .contextMenu {
-                //     TrackContextMenu(tracks: model.tracksForCommand(startingAt: track,
-                //                                                     shownIn: tracks))
-                // }
+                .contextMenu {
+                    TrackContextMenu(tracks: model.tracksForCommand(startingAt: track,
+                                                                    shownIn: tracks))
+                }
             }
         }
     }
