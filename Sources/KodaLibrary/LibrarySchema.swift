@@ -22,6 +22,11 @@ enum LibrarySchema {
             try db.execute(sql: createPlaylists)
         }
 
+        migrator.registerMigration("v3_album_replaygain") { db in
+            try db.execute(sql: "ALTER TABLE tracks ADD COLUMN rg_album_gain REAL")
+            try db.execute(sql: "ALTER TABLE tracks ADD COLUMN rg_album_peak REAL")
+        }
+
         return migrator
     }
 
@@ -101,14 +106,28 @@ enum LibrarySchema {
     // MARK: - Column lists
 
     /// Every column a `Track` needs, in the order `LibraryStore.decodeTrack` reads them.
+    /// Appended to, never reordered: decodeTrack indexes this list positionally.
     static let trackColumns = """
     id, path, title, artist, album_artist, album, track_number, disc_number, year, genre,
     duration, sample_rate, bit_depth, channels, codec, artwork_key, rg_track_gain,
-    rg_track_peak, file_size, modified_at, file_id
+    rg_track_peak, file_size, modified_at, file_id, rg_album_gain, rg_album_peak
     """
 
+    /// The same list with every column qualified by a table alias, for a query that joins
+    /// a table carrying a column of the same name — `playlist_items` also has an `id`.
+    ///
+    /// Built by splitting the list, not by substring replacement. "file_id" contains "id",
+    /// so a replace of "id," qualified the wrong column the moment anything was appended
+    /// after it, and the query failed with "no such column: file_t.id".
+    static func trackColumns(qualifiedBy alias: String) -> String {
+        trackColumns
+            .split(whereSeparator: { $0 == "," || $0.isNewline })
+            .map { "\(alias).\($0.trimmingCharacters(in: .whitespaces))" }
+            .joined(separator: ", ")
+    }
+
     /// The same, plus the stored fold of the three columns the browse order sorts on,
-    /// at indices 21, 22 and 23.
+    /// at indices 23, 24 and 25.
     static let trackColumnsWithSortKeys = trackColumns + ", sort_artist, sort_album, sort_title"
 
     /// One statement, both halves of an import: new file inserts, known file updates.
@@ -118,10 +137,11 @@ enum LibrarySchema {
         path, title, artist, album_artist, album, album_key, artist_key,
         track_number, disc_number, year, genre, duration, sample_rate, bit_depth,
         channels, codec, artwork_key, rg_track_gain, rg_track_peak,
-        file_size, modified_at, file_id, sort_title, sort_artist, sort_album, search_text
+        file_size, modified_at, file_id, sort_title, sort_artist, sort_album, search_text,
+        rg_album_gain, rg_album_peak
     ) VALUES (
         ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-        ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
+        ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28
     )
     ON CONFLICT(path) DO UPDATE SET
         title = excluded.title,
@@ -142,6 +162,8 @@ enum LibrarySchema {
         artwork_key = excluded.artwork_key,
         rg_track_gain = excluded.rg_track_gain,
         rg_track_peak = excluded.rg_track_peak,
+        rg_album_gain = excluded.rg_album_gain,
+        rg_album_peak = excluded.rg_album_peak,
         file_size = excluded.file_size,
         modified_at = excluded.modified_at,
         file_id = excluded.file_id,

@@ -31,6 +31,11 @@ public struct RawMetadata: Sendable, Equatable {
 
     public var replayGainTrackGain: Double?  // dB
     public var replayGainTrackPeak: Double?  // linear, 0...1+
+    /// Album-wide figures, when the tagger wrote them. Never derived from the track
+    /// gains: an average of twelve track gains is not an album gain, and pretending
+    /// otherwise would change how a record sounds for a reason nobody could trace.
+    public var replayGainAlbumGain: Double?  // dB
+    public var replayGainAlbumPeak: Double?  // linear, 0...1+
 
     public init(
         title: String? = nil, artist: String? = nil, albumArtist: String? = nil,
@@ -38,7 +43,8 @@ public struct RawMetadata: Sendable, Equatable {
         discNumber: Int? = nil, year: Int? = nil, genre: String? = nil,
         duration: Double = 0, sampleRate: Double = 0, bitDepth: Int? = nil,
         channels: Int = 2, codec: Codec = .unknown, artworkData: Data? = nil,
-        replayGainTrackGain: Double? = nil, replayGainTrackPeak: Double? = nil
+        replayGainTrackGain: Double? = nil, replayGainTrackPeak: Double? = nil,
+        replayGainAlbumGain: Double? = nil, replayGainAlbumPeak: Double? = nil
     ) {
         self.title = title; self.artist = artist; self.albumArtist = albumArtist
         self.album = album; self.trackNumber = trackNumber; self.trackTotal = trackTotal
@@ -47,6 +53,8 @@ public struct RawMetadata: Sendable, Equatable {
         self.channels = channels; self.codec = codec; self.artworkData = artworkData
         self.replayGainTrackGain = replayGainTrackGain
         self.replayGainTrackPeak = replayGainTrackPeak
+        self.replayGainAlbumGain = replayGainAlbumGain
+        self.replayGainAlbumPeak = replayGainAlbumPeak
     }
 }
 
@@ -110,6 +118,11 @@ public struct Track: Identifiable, Hashable, Sendable {
     public var artworkKey: String?
     public var replayGainTrackGain: Double?
     public var replayGainTrackPeak: Double?
+    /// Album-wide figures, when the tagger wrote them. Never derived from the track
+    /// gains: an average of twelve track gains is not an album gain, and pretending
+    /// otherwise would change how a record sounds for a reason nobody could trace.
+    public var replayGainAlbumGain: Double?  // dB
+    public var replayGainAlbumPeak: Double?  // linear, 0...1+
 
     // Identity for incremental rescans.
     public var fileSize: Int64
@@ -124,7 +137,8 @@ public struct Track: Identifiable, Hashable, Sendable {
         genre: String? = nil, duration: Double, sampleRate: Double, bitDepth: Int? = nil,
         channels: Int = 2, codec: Codec = .unknown, artworkKey: String? = nil,
         replayGainTrackGain: Double? = nil, replayGainTrackPeak: Double? = nil,
-        fileSize: Int64 = 0, modifiedAt: Date = .distantPast, fileID: String? = nil
+        fileSize: Int64 = 0, modifiedAt: Date = .distantPast, fileID: String? = nil,
+        replayGainAlbumGain: Double? = nil, replayGainAlbumPeak: Double? = nil
     ) {
         self.id = id; self.url = url; self.title = title; self.artist = artist
         self.albumArtist = albumArtist; self.album = album
@@ -134,6 +148,8 @@ public struct Track: Identifiable, Hashable, Sendable {
         self.codec = codec; self.artworkKey = artworkKey
         self.replayGainTrackGain = replayGainTrackGain
         self.replayGainTrackPeak = replayGainTrackPeak
+        self.replayGainAlbumGain = replayGainAlbumGain
+        self.replayGainAlbumPeak = replayGainAlbumPeak
         self.fileSize = fileSize; self.modifiedAt = modifiedAt; self.fileID = fileID
     }
 

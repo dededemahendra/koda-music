@@ -52,6 +52,8 @@ enum TagValues {
     /// such as "com.apple.iTunes/replaygain_track_gain".
     static func isTrackGain(_ name: String) -> Bool { matches(name, "replaygain_track_gain") }
     static func isTrackPeak(_ name: String) -> Bool { matches(name, "replaygain_track_peak") }
+    static func isAlbumGain(_ name: String) -> Bool { matches(name, "replaygain_album_gain") }
+    static func isAlbumPeak(_ name: String) -> Bool { matches(name, "replaygain_album_peak") }
 
     private static func matches(_ name: String, _ tag: String) -> Bool {
         let lower = name.lowercased()

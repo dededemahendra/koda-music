@@ -14,6 +14,8 @@ struct AVFileTags {
     var year: Int?
     var replayGainTrackGain: Double?
     var replayGainTrackPeak: Double?
+    var replayGainAlbumGain: Double?
+    var replayGainAlbumPeak: Double?
     var artworkData: Data?
     /// AVURLAsset's own idea of the duration. Block-padded for MP3 and FLAC, so it is only
     /// ever a last resort for the container formats that report honestly.
@@ -116,6 +118,10 @@ enum AVSyncMetadata {
                     t.replayGainTrackGain = TagValues.gain(item.stringValue)
                 } else if TagValues.isTrackPeak(name) {
                     t.replayGainTrackPeak = TagValues.gain(item.stringValue)
+                } else if TagValues.isAlbumGain(name) {
+                    t.replayGainAlbumGain = TagValues.gain(item.stringValue)
+                } else if TagValues.isAlbumPeak(name) {
+                    t.replayGainAlbumPeak = TagValues.gain(item.stringValue)
                 }
             }
         }

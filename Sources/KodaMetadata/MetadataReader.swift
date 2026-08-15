@@ -82,6 +82,8 @@ public struct MetadataReader: MetadataReading {
 
         meta.replayGainTrackGain = TagValues.gain(parsed.first("REPLAYGAIN_TRACK_GAIN"))
         meta.replayGainTrackPeak = TagValues.gain(parsed.first("REPLAYGAIN_TRACK_PEAK"))
+        meta.replayGainAlbumGain = TagValues.gain(parsed.first("REPLAYGAIN_ALBUM_GAIN"))
+        meta.replayGainAlbumPeak = TagValues.gain(parsed.first("REPLAYGAIN_ALBUM_PEAK"))
 
         if includeArtwork, let cover = parsed.frontCover {
             meta.artworkData = flacArtwork(url: url, cover: cover)
@@ -137,6 +139,8 @@ public struct MetadataReader: MetadataReading {
         meta.year = tags.year
         meta.replayGainTrackGain = tags.replayGainTrackGain
         meta.replayGainTrackPeak = tags.replayGainTrackPeak
+        meta.replayGainAlbumGain = tags.replayGainAlbumGain
+        meta.replayGainAlbumPeak = tags.replayGainAlbumPeak
         meta.artworkData = artwork ?? tags.artworkData
 
         if let props {

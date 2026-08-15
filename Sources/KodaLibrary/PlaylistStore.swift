@@ -127,7 +127,7 @@ extension LibraryStore {
 
     public func playlistTracks(id: Int64) throws -> [Track] {
         let sql = """
-        SELECT \(LibrarySchema.trackColumns.replacingOccurrences(of: "id,", with: "t.id,"))
+        SELECT \(LibrarySchema.trackColumns(qualifiedBy: "t"))
         FROM playlist_items i
         JOIN tracks t ON t.id = i.track_id
         WHERE i.playlist_id = ?1

@@ -126,6 +126,8 @@ public final class LibraryStore: LibraryStoring {
             st.bind(25, text: kodaSortKey(track.album))
             st.bind(26, text: kodaSearchText(title: track.title, artist: track.artist,
                                              albumArtist: track.albumArtist, album: track.album))
+            st.bind(27, double: track.replayGainAlbumGain)
+            st.bind(28, double: track.replayGainAlbumPeak)
 
             guard try st.step() else { throw LibraryError.upsertReturnedNoRow(path: path) }
             let id = st.int64(0)
@@ -406,7 +408,9 @@ public final class LibraryStore: LibraryStoring {
             replayGainTrackPeak: st.doubleOrNil(17),
             fileSize: st.int64(18),
             modifiedAt: Date(timeIntervalSince1970: st.double(19)),
-            fileID: st.textOrNil(20))
+            fileID: st.textOrNil(20),
+            replayGainAlbumGain: st.doubleOrNil(21),
+            replayGainAlbumPeak: st.doubleOrNil(22))
     }
 
     /// Fills in the gaps a reader is allowed to leave. Files with no tags at all are
@@ -427,7 +431,9 @@ public final class LibraryStore: LibraryStoring {
             channels: metadata.channels, codec: metadata.codec, artworkKey: artworkKey,
             replayGainTrackGain: metadata.replayGainTrackGain,
             replayGainTrackPeak: metadata.replayGainTrackPeak,
-            fileSize: fileSize, modifiedAt: modifiedAt, fileID: fileID)
+            fileSize: fileSize, modifiedAt: modifiedAt, fileID: fileID,
+            replayGainAlbumGain: metadata.replayGainAlbumGain,
+            replayGainAlbumPeak: metadata.replayGainAlbumPeak)
     }
 }
 
