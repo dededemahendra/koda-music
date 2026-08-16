@@ -14,6 +14,7 @@ public struct RootView: View {
 
     @State private var showNowPlaying = false
     @State private var showQueue = false
+    @State private var dropTargeted = false
     @FocusState private var searchFocused: Bool
 
     public init() {
@@ -44,6 +45,15 @@ public struct RootView: View {
         }
         .frame(minWidth: 900, minHeight: 560)
         .background(Theme.canvas)
+        // Dropping music on the window adds it, on the first-run screen and in the app
+        // proper alike — which is why this sits on the Group rather than inside `shell`.
+        // The library is folder-based, so a dropped track stands for the folder it is in;
+        // kodaFoldersForDrop decides, and is tested.
+        .dropDestination(for: URL.self) { urls, _ in
+            Task { await model.addDroppedItems(urls) }
+            return true
+        } isTargeted: { dropTargeted = $0 }
+        .overlay { if dropTargeted { dropInvitation } }
         .environmentObject(nav)
         .onReceive(NotificationCenter.default.publisher(for: .kodaFocusSearch)) { _ in
             searchFocused = true
@@ -65,6 +75,29 @@ public struct RootView: View {
         .onChange(of: showNowPlaying) { _, opened in
             if opened { searchFocused = false }
         }
+    }
+
+    /// Shown only while something is held over the window. Never hit-testable: it must
+    /// not become the thing the drop lands on.
+    private var dropInvitation: some View {
+        ZStack {
+            Theme.accentSoft
+            VStack(spacing: Theme.gap) {
+                Image(systemName: "folder.badge.plus")
+                    .font(.system(size: 32, weight: .ultraLight))
+                    .foregroundStyle(Theme.accent)
+                Text("Add to your library")
+                    .font(.kodaSubhead)
+                    .foregroundStyle(Theme.textPrimary)
+                Text("A folder is added as it is. A track adds the folder it sits in.")
+                    .font(.kodaSmall)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .overlay {
+            Rectangle().strokeBorder(Theme.accent, lineWidth: 2)
+        }
+        .allowsHitTesting(false)
     }
 
     private var shell: some View {

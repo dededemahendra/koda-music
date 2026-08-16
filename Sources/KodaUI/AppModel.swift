@@ -272,6 +272,16 @@ public final class AppModel: ObservableObject {
         startWatching()
         startAutosave()
 
+        // Development affordance, for the same reason as the two above: a Finder drag
+        // cannot be driven headlessly either. KODA_DROP takes a colon separated list of
+        // files and folders and puts them through the real drop path, so everything from
+        // resolution to bookmarking to scanning can be verified without a pointer. Only
+        // the SwiftUI gesture in RootView is left uncovered by it.
+        if let dropped = ProcessInfo.processInfo.environment["KODA_DROP"], !dropped.isEmpty {
+            let urls = dropped.split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+            await addDroppedItems(urls)
+        }
+
         // Catch up on anything that changed while the app was closed. The scan is
         // incremental, so on an unchanged library this is a stat() per file.
         if !libraryFolders.isEmpty {
@@ -300,18 +310,49 @@ public final class AppModel: ObservableObject {
         }
         guard response == .OK else { return }
 
-        let picked = panel.urls
-        guard !picked.isEmpty else { return }
+        guard !panel.urls.isEmpty else { return }
+        await addFolders(panel.urls.map(kodaNormalisedFolder))
+    }
 
-        var folders = libraryFolders
-        for url in picked where !folders.contains(url) {
-            folders.append(url)
+    /// Take what the Finder dropped on the window and add whatever library folders it
+    /// stands for. A folder adds itself; a track adds the folder it sits in.
+    public func addDroppedItems(_ urls: [URL]) async {
+        let items = urls.map { url -> (url: URL, isDirectory: Bool) in
+            var isDirectory: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            return (url, isDirectory.boolValue)
         }
+        let candidates = kodaFoldersForDrop(items)
+        guard !candidates.isEmpty else {
+            lastError = "There is nothing there Koda can play."
+            return
+        }
+        await addFolders(candidates)
+    }
+
+    /// The one way a folder enters the library, whether it was chosen or dropped.
+    ///
+    /// Only the folders that are actually new are scanned. A folder already covered by
+    /// one in the library is skipped rather than added again, which would scan the same
+    /// files twice and file the same album under two roots.
+    private func addFolders(_ candidates: [URL]) async {
+        var folders = libraryFolders
+        var added: [URL] = []
+        for url in candidates where !kodaFolderIsCovered(url, by: folders) {
+            folders.append(url)
+            added.append(url)
+        }
+        guard !added.isEmpty else {
+            lastError = candidates.count == 1
+                ? "That folder is already in your library."
+                : "Those folders are already in your library."
+            return
+        }
+
         libraryFolders = folders
         persistFolders(folders)
-
         startWatching()
-        await runScan(folders: picked)
+        await runScan(folders: added)
     }
 
     public func rescan() async {
